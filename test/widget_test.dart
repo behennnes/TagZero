@@ -17,6 +17,7 @@ import 'package:tagzero/services/backup_file_picker.dart';
 import 'package:tagzero/services/link_launcher.dart';
 import 'package:tagzero/services/native_bridge.dart';
 import 'package:tagzero/state/app_controller.dart';
+import 'package:tagzero/ui/widgets/common.dart';
 
 final DateTime fixedNow = DateTime.utc(2026, 12, 28, 3);
 
@@ -132,6 +133,8 @@ void main() {
       expect(find.byKey(const Key('segment-sale')), findsOneWidget);
       expect(find.text('18 promo'), findsOneWidget);
       expect(find.byKey(const Key('promo-card-free-07')), findsOneWidget);
+      expect(find.text('Tanpa rating'), findsNothing);
+      expect(find.text('Epic Games Store · PC'), findsWidgets);
       expect(controller.pagedItems, hasLength(15));
       expect(controller.totalPages, 2);
       expect(controller.category, PromoCategory.free);
@@ -171,6 +174,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.category, PromoCategory.sale);
       expect(controller.currentSort, SortOption.discountDesc);
+      expect(tester.widget<AppChip>(secondPreset).selected, isTrue);
       expect(find.text('7 promo'), findsOneWidget);
       expect(find.byKey(const Key('promo-card-sale-18')), findsOneWidget);
 
@@ -280,18 +284,21 @@ void main() {
       expect(find.text('18 promo'), findsOneWidget);
       expect(find.byKey(const Key('reset-all-chip')), findsNothing);
 
-      // Hapus preset bawaan via ikon hapus + konfirmasi.
-      await tester.ensureVisible(
+      // Tidak ada ikon hapus inline pada chip preset.
+      expect(
         find.byKey(
           const Key('preset-delete-${FilterPreset.builtinPcFreeId}'),
         ),
+        findsNothing,
       );
+
+      // Hapus preset bawaan via tekan lama + konfirmasi.
+      final presetChip = find.byKey(
+        const Key('preset-${FilterPreset.builtinPcFreeId}'),
+      );
+      await tester.ensureVisible(presetChip);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(
-          const Key('preset-delete-${FilterPreset.builtinPcFreeId}'),
-        ),
-      );
+      await tester.longPress(presetChip);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('confirm-delete-preset')), findsOneWidget);
       await tester.tap(find.byKey(const Key('confirm-delete-preset')));
@@ -854,6 +861,32 @@ void main() {
       await tester.tap(find.byKey(const Key('nav-akun')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('empty-accounts')), findsOneWidget);
+      expect(
+        find.text('Hanya metadata akun yang tersimpan lokal.'),
+        findsOneWidget,
+      );
+
+      // Kartu ringkasan membuka daftar/sheet terkait.
+      await tester.tap(find.byKey(const Key('stat-wishlist')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('collection-empty-wishlist')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('collection-tab-owned')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('collection-empty-owned')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sheet-close')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('stat-cart')));
+      await tester.pumpAndSettle();
+      expect(find.text('Keranjang kosong'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sheet-close')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('stat-owned')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('collection-empty-owned')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sheet-close')));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('add-account-button')));
       await tester.pumpAndSettle();
@@ -884,6 +917,16 @@ void main() {
 
       await tester.tap(find.byKey(const Key('nav-pengaturan')));
       await tester.pumpAndSettle();
+      expect(
+        find.text('Tampilan gelap untuk kenyamanan membaca.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('#0F1115'), findsNothing);
+      expect(find.text('Sumber promo game & loot gratis.'), findsOneWidget);
+      expect(
+        find.text('Sumber harga diskon & perbandingan toko PC.'),
+        findsOneWidget,
+      );
       await scrollTo(
         tester,
         find.byKey(const Key('theme-switch')),

@@ -59,7 +59,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     border: Color(0xFF262A34),
     textPrimary: Color(0xFFF1F3F6),
     textSecondary: Color(0xFF8C94A4),
-    action: Color(0xFFF1F3F6),
+    action: Color(0xFFE6E9EF),
     onAction: Color(0xFF0F1115),
     accentFree: Color(0xFF10B981),
     accentUrgent: Color(0xFFF59E0B),

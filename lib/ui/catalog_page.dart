@@ -143,7 +143,7 @@ class _CatalogPageState extends State<CatalogPage> {
       slivers: <Widget>[
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -172,7 +172,7 @@ class _CatalogPageState extends State<CatalogPage> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 8),
                 // Segmented switch Gratis | Diskon.
                 Container(
                   height: 40,
@@ -196,7 +196,7 @@ class _CatalogPageState extends State<CatalogPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 // Baris preset (satu baris, scroll horizontal).
                 if (controller.presets.isNotEmpty)
                   SizedBox(
@@ -207,28 +207,29 @@ class _CatalogPageState extends State<CatalogPage> {
                       separatorBuilder: (_, _) => const SizedBox(width: 8),
                       itemBuilder: (itemContext, index) {
                         final preset = controller.presets[index];
-                        return AppChip(
-                          key: Key('preset-${preset.id}'),
-                          label: preset.name,
-                          deleteKey: Key('preset-delete-${preset.id}'),
-                          deleteSemanticLabel: 'Hapus preset ${preset.name}',
-                          onTap: () => controller.applyPreset(preset.id),
-                          onLongPress: () => _confirmDeletePreset(
-                            context,
-                            controller,
-                            preset,
-                          ),
-                          onDeleted: () => _confirmDeletePreset(
-                            context,
-                            controller,
-                            preset,
+                        final active =
+                            controller.category == preset.category &&
+                            controller.currentFilter == preset.filterState &&
+                            controller.currentSort == preset.sortOption;
+                        return Semantics(
+                          hint: 'Tekan lama untuk menghapus preset',
+                          child: AppChip(
+                            key: Key('preset-${preset.id}'),
+                            label: preset.name,
+                            selected: active,
+                            onTap: () => controller.applyPreset(preset.id),
+                            onLongPress: () => _confirmDeletePreset(
+                              context,
+                              controller,
+                              preset,
+                            ),
                           ),
                         );
                       },
                     ),
                   ),
                 if (controller.hasActiveFilter) ...<Widget>[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 6),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: AppButton(
@@ -241,8 +242,8 @@ class _CatalogPageState extends State<CatalogPage> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
-                // Pencarian + Persis.
+                const SizedBox(height: 8),
+                // Pencarian + toggle Persis.
                 Row(
                   children: <Widget>[
                     Expanded(
@@ -322,20 +323,59 @@ class _CatalogPageState extends State<CatalogPage> {
                                   ),
                                 ),
                               ),
+                            Tooltip(
+                              message: 'Persis: cocokkan kata utuh',
+                              child: Semantics(
+                                button: true,
+                                selected: filter.exact,
+                                label: 'Persis',
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Material(
+                                    color: filter.exact
+                                        ? palette.accentFree.withValues(
+                                            alpha: 0.16,
+                                          )
+                                        : Colors.transparent,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(4),
+                                      side: BorderSide(
+                                        color: filter.exact
+                                            ? palette.accentFree.withValues(
+                                                alpha: 0.65,
+                                              )
+                                            : Colors.transparent,
+                                        width: 1,
+                                      ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      key: const Key('exact-toggle'),
+                                      onTap: () =>
+                                          controller.setExact(!filter.exact),
+                                      child: SizedBox(
+                                        width: 28,
+                                        height: 28,
+                                        child: Icon(
+                                          Icons.text_fields_rounded,
+                                          size: 16,
+                                          color: filter.exact
+                                              ? palette.accentFree
+                                              : palette.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    AppChip(
-                      key: const Key('exact-toggle'),
-                      label: 'Persis',
-                      selected: filter.exact,
-                      onTap: () => controller.setExact(!filter.exact),
-                    ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 // Chip platform (satu baris) + tombol Filter.
                 Row(
                   children: <Widget>[
@@ -375,7 +415,7 @@ class _CatalogPageState extends State<CatalogPage> {
                   ],
                 ),
                 if (controller.hasAnyCatalogAdjustment) ...<Widget>[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   SizedBox(
                     height: 34,
                     child: SingleChildScrollView(
@@ -399,7 +439,7 @@ class _CatalogPageState extends State<CatalogPage> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Row(
                   children: <Widget>[
                     MonoText(

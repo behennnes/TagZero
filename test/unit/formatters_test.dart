@@ -112,6 +112,41 @@ void main() {
       );
     });
 
+    test('countdown ringkas kartu memakai satuan pendek', () {
+      final now = DateTime.utc(2026, 12, 28, 3);
+      expect(Formatters.countdownCompact(null, now), 'Tanpa batas');
+      expect(
+        Formatters.countdownCompact(
+          now.subtract(const Duration(minutes: 1)),
+          now,
+        ),
+        'Berakhir',
+      );
+      expect(
+        Formatters.countdownCompact(now.add(const Duration(seconds: 20)), now),
+        '<1m',
+      );
+      expect(
+        Formatters.countdownCompact(now.add(const Duration(minutes: 45)), now),
+        'Sisa 45m',
+      );
+      expect(
+        Formatters.countdownCompact(
+          now.add(const Duration(hours: 17, minutes: 59)),
+          now,
+        ),
+        'Sisa 17j 59m',
+      );
+      expect(
+        Formatters.countdownCompact(now.add(const Duration(hours: 5)), now),
+        'Sisa 5j',
+      );
+      expect(
+        Formatters.countdownCompact(now.add(const Duration(hours: 30)), now),
+        'Sisa 1 hari',
+      );
+    });
+
     test('durasi tunggu Retry-After ramah dibaca', () {
       expect(Formatters.waitDuration(const Duration(seconds: 0)), '0 dtk');
       expect(Formatters.waitDuration(const Duration(seconds: 45)), '45 dtk');

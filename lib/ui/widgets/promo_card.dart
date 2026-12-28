@@ -8,16 +8,15 @@ import '../../state/app_scope.dart';
 import '../promo_actions.dart';
 import 'common.dart';
 
-Color _onAccent(AppPalette palette) => palette.brightness == Brightness.dark
-    ? const Color(0xFF0F1115)
-    : const Color(0xFFF5F3EE);
-
-/// Thumbnail 16:9 flat buatan lokal (tanpa jaringan): monogram, badge harga,
-/// jenis promo, toko, dan platform.
+/// Thumbnail 16:9 flat buatan lokal (tanpa jaringan): monogram dan badge sudut.
+/// Backdrop gelap tipis pada badge menjaga keterbacaan di atas cover API.
 class PromoThumbnail extends StatelessWidget {
   const PromoThumbnail({super.key, required this.item});
 
   final CatalogItem item;
+
+  static const Color _backdrop = Color(0xB30F1115);
+  static const Color _backdropForeground = Color(0xFFE6E9EF);
 
   @override
   Widget build(BuildContext context) {
@@ -26,12 +25,14 @@ class PromoThumbnail extends StatelessWidget {
     final badgeText = item.isGiveaway
         ? 'GRATIS'
         : Formatters.discount(item.discountPercent);
-    final badgeColor = item.isGiveaway
+    // Backdrop badge selalu gelap, jadi warna teks memakai tone terang di tema
+    // terang agar kontras tetap terjaga.
+    final badgeGreen = palette.brightness == Brightness.dark
         ? palette.accentFree
-        : palette.surfaceElevated;
-    final badgeFg = item.isGiveaway
-        ? _onAccent(palette)
-        : palette.accentFree;
+        : const Color(0xFF34D399);
+    final badgeUrgent = palette.brightness == Brightness.dark
+        ? palette.accentUrgent
+        : const Color(0xFFFBBF24);
     return AspectRatio(
       aspectRatio: 16 / 9,
       child: Container(
@@ -63,48 +64,28 @@ class PromoThumbnail extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: badgeColor,
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: item.isGiveaway
-                            ? palette.accentFree
-                            : palette.accentFree.withValues(alpha: 0.6),
-                        width: 1,
-                      ),
-                    ),
+                  _ThumbnailBadge(
+                    borderColor: badgeGreen.withValues(alpha: 0.55),
                     child: MonoText(
                       badgeText,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
-                        color: badgeFg,
+                        color: badgeGreen,
                         height: 1.1,
                       ),
                     ),
                   ),
                   if (urgent) ...<Widget>[
                     const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.accentUrgent,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
+                    _ThumbnailBadge(
+                      borderColor: badgeUrgent.withValues(alpha: 0.55),
                       child: MonoText(
                         'SEGERA',
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w700,
-                          color: _onAccent(palette),
+                          color: badgeUrgent,
                           height: 1.1,
                         ),
                       ),
@@ -116,58 +97,44 @@ class PromoThumbnail extends StatelessWidget {
             Positioned(
               right: 10,
               top: 10,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: palette.border, width: 1),
-                ),
+              child: _ThumbnailBadge(
                 child: MonoText(
                   item.promoType.toUpperCase(),
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
-                    color: palette.textSecondary,
+                    color: _backdropForeground,
                     height: 1.1,
                   ),
                 ),
               ),
             ),
-            Positioned(
-              left: 10,
-              right: 10,
-              bottom: 9,
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      item.store,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: AppTheme.uiFont,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: palette.textPrimary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  MonoText(
-                    item.platforms.join(' · '),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ThumbnailBadge extends StatelessWidget {
+  const _ThumbnailBadge({required this.child, this.borderColor});
+
+  final Widget child;
+  final Color? borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+      decoration: BoxDecoration(
+        color: PromoThumbnail._backdrop,
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(
+          color: borderColor ?? const Color(0x26E6E9EF),
+          width: 1,
+        ),
+      ),
+      child: child,
     );
   }
 }
@@ -256,6 +223,17 @@ class PromoCard extends StatelessWidget {
                         ],
                       ],
                     ),
+                    const SizedBox(height: 4),
+                    Text(
+                      <String>[item.store, ...item.platforms].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: palette.textSecondary,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -291,13 +269,13 @@ class PromoCard extends StatelessWidget {
                     const SizedBox(height: 8),
                     Row(
                       children: <Widget>[
-                        Icon(
-                          Icons.star_outline_rounded,
-                          size: 14,
-                          color: palette.textSecondary,
-                        ),
-                        const SizedBox(width: 3),
-                        if (item.ratingPercent != null)
+                        if (item.ratingPercent != null) ...<Widget>[
+                          Icon(
+                            Icons.star_outline_rounded,
+                            size: 14,
+                            color: palette.textSecondary,
+                          ),
+                          const SizedBox(width: 3),
                           MonoText(
                             '${item.ratingPercent}%',
                             style: TextStyle(
@@ -305,24 +283,20 @@ class PromoCard extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                               color: palette.textPrimary,
                             ),
-                          )
-                        else
-                          Text(
-                            'Tanpa rating',
-                            style: textTheme.bodySmall?.copyWith(fontSize: 11.5),
                           ),
-                        if (item.reviewCount != null) ...<Widget>[
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              '(${item.reviewCount} ulasan)',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodySmall?.copyWith(
-                                fontSize: 11.5,
+                          if (item.reviewCount != null) ...<Widget>[
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                '(${item.reviewCount} ulasan)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodySmall?.copyWith(
+                                  fontSize: 11.5,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
                         const Spacer(),
                         Icon(
@@ -336,14 +310,14 @@ class PromoCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 4),
                         Flexible(
-                          child: Text(
-                            Formatters.countdown(
+                          child: MonoText(
+                            Formatters.countdownCompact(
                               endsAt,
                               DateTime.now().toUtc(),
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodySmall?.copyWith(
+                            style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: urgent
                                   ? FontWeight.w700

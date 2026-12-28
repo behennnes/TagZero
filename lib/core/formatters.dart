@@ -74,6 +74,22 @@ abstract final class Formatters {
     return '${diff.inDays} hari lagi';
   }
 
+  /// Sisa waktu ringkas untuk kartu: `Sisa 17j 59m`, `Sisa 45m`, `Sisa 3 hari`.
+  static String countdownCompact(DateTime? endsAtUtc, DateTime nowUtc) {
+    if (endsAtUtc == null) return 'Tanpa batas';
+    final diff = endsAtUtc.toUtc().difference(nowUtc.toUtc());
+    if (diff <= Duration.zero) return 'Berakhir';
+    if (diff.inMinutes < 1) return '<1m';
+    if (diff.inHours < 1) return 'Sisa ${diff.inMinutes}m';
+    if (diff.inHours < 24) {
+      final minutes = diff.inMinutes % 60;
+      return minutes == 0
+          ? 'Sisa ${diff.inHours}j'
+          : 'Sisa ${diff.inHours}j ${minutes}m';
+    }
+    return 'Sisa ${diff.inDays} hari';
+  }
+
   /// Batas waktu < 24 jam (dasar satu-satunya pemakaian aksen urgent).
   static bool isUrgent(DateTime? endsAtUtc, DateTime nowUtc) {
     if (endsAtUtc == null) return false;

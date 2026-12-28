@@ -36,7 +36,7 @@ class MonoText extends StatelessWidget {
   }
 }
 
-/// Tile merek kecil (latar krem + tanda tiket transparan).
+/// Tile merek kecil (latar transparan + tanda tiket, border hairline).
 class BrandMark extends StatelessWidget {
   const BrandMark({super.key, this.size = 28});
 
@@ -50,7 +50,7 @@ class BrandMark extends StatelessWidget {
       height: size,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: AppPalette.brandCreamValue,
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: palette.border, width: 1),
       ),

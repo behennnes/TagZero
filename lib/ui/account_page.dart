@@ -6,6 +6,8 @@ import '../core/formatters.dart';
 import '../models/user_models.dart';
 import '../state/app_controller.dart';
 import '../state/app_scope.dart';
+import 'widgets/cart_sheet.dart';
+import 'widgets/collection_sheet.dart';
 import 'widgets/common.dart';
 
 class AccountPage extends StatelessWidget {
@@ -78,6 +80,10 @@ class AccountPage extends StatelessWidget {
                 key: const Key('stat-wishlist'),
                 label: 'Wishlist',
                 value: '${controller.wishlist.length}',
+                onTap: () => showCollectionSheet(
+                  context,
+                  initial: CollectionTab.wishlist,
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -86,6 +92,7 @@ class AccountPage extends StatelessWidget {
                 key: const Key('stat-cart'),
                 label: 'Keranjang',
                 value: '${controller.cart.length}',
+                onTap: () => showCartSheet(context),
               ),
             ),
             const SizedBox(width: 8),
@@ -94,6 +101,10 @@ class AccountPage extends StatelessWidget {
                 key: const Key('stat-owned'),
                 label: 'Koleksi',
                 value: '${controller.owned.length}',
+                onTap: () => showCollectionSheet(
+                  context,
+                  initial: CollectionTab.owned,
+                ),
               ),
             ),
           ],
@@ -112,34 +123,6 @@ class AccountPage extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: palette.border, width: 1),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(
-                Icons.lock_outline_rounded,
-                size: 17,
-                color: palette.textSecondary,
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  'Hanya metadata non-rahasia yang disimpan dan diekspor: '
-                  'provider, label, dan waktu tertaut. Token, password, serta '
-                  'sinkronisasi otomatis Steam/Epic/GOG/itch.io/Play belum aktif.',
-                  style: textTheme.bodySmall,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
         if (accounts.isEmpty)
           const EmptyStatePanel(
             key: Key('empty-accounts'),
@@ -160,42 +143,80 @@ class AccountPage extends StatelessWidget {
                     _confirmRemoveAccount(context, controller, account),
               ),
             ),
+        const SizedBox(height: 10),
+        Row(
+          children: <Widget>[
+            Icon(
+              Icons.lock_outline_rounded,
+              size: 14,
+              color: palette.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Hanya metadata akun yang tersimpan lokal.',
+                style: textTheme.bodySmall?.copyWith(fontSize: 11.5),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }
 }
 
 class _StatTile extends StatelessWidget {
-  const _StatTile({super.key, required this.label, required this.value});
+  const _StatTile({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
 
   final String label;
   final String value;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return FlatCard(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          MonoText(
-            value,
-            style: TextStyle(
-              fontSize: 21,
-              fontWeight: FontWeight.w700,
-              color: palette.textPrimary,
-              height: 1.1,
+    return Semantics(
+      button: true,
+      label: 'Buka $label',
+      child: Material(
+        color: palette.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: palette.border, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                MonoText(
+                  value,
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                    height: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  label,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 5),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              fontSize: 11.5,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

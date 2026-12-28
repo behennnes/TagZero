@@ -192,20 +192,26 @@ class SettingsPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Default #0F1115. Matikan untuk tema terang.',
+                      'Tampilan gelap untuk kenyamanan membaca.',
                       style: textTheme.bodySmall?.copyWith(fontSize: 11.5),
                     ),
                   ],
                 ),
               ),
-              Switch(
-                key: const Key('theme-switch'),
-                value: controller.isDarkMode,
-                onChanged: controller.setDarkMode,
-                activeThumbColor: palette.onAction,
-                activeTrackColor: palette.action,
-                inactiveThumbColor: palette.textSecondary,
-                inactiveTrackColor: palette.surfaceElevated,
+              Transform.scale(
+                scale: 0.78,
+                alignment: Alignment.centerRight,
+                child: Switch(
+                  key: const Key('theme-switch'),
+                  value: controller.isDarkMode,
+                  onChanged: controller.setDarkMode,
+                  activeThumbColor: palette.brightness == Brightness.dark
+                      ? const Color(0xFFE6E9EF)
+                      : palette.brandCream,
+                  activeTrackColor: palette.accentFree,
+                  inactiveThumbColor: palette.textSecondary,
+                  inactiveTrackColor: palette.surfaceElevated,
+                ),
               ),
             ],
           ),
@@ -222,9 +228,7 @@ class SettingsPage extends StatelessWidget {
               _AttributionTile(
                 key: const Key('link-gamerpower'),
                 title: 'GamerPower',
-                description:
-                    'Sumber promo gratis. Basis API resmi: '
-                    'www.gamerpower.com/api.',
+                description: 'Sumber promo game & loot gratis.',
                 url: Endpoints.gamerPowerAttributionUrl,
                 isFirst: true,
                 onTap: () =>
@@ -233,9 +237,7 @@ class SettingsPage extends StatelessWidget {
               _AttributionTile(
                 key: const Key('link-cheapshark'),
                 title: 'CheapShark',
-                description:
-                    'Sumber harga diskon. Tautan /redirect?dealID=... hanya '
-                    'dibuka di browser eksternal.',
+                description: 'Sumber harga diskon & perbandingan toko PC.',
                 url: Endpoints.cheapSharkAttributionUrl,
                 onTap: () =>
                     _openLink(context, Endpoints.cheapSharkAttributionUrl),
@@ -294,13 +296,6 @@ class SettingsPage extends StatelessWidget {
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          'Atribusi dibuka di browser eksternal lewat url_launcher. '
-          'Modul live API, kurasi otomatis, penyimpanan aman, dan sinkronisasi '
-          'akun dikerjakan setelah tahap seed lokal ini.',
-          style: textTheme.bodySmall?.copyWith(fontSize: 11.5),
         ),
       ],
     );
