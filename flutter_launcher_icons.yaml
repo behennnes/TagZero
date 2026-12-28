@@ -1,0 +1,21 @@
+# Konfigurasi ikon TagZero untuk flutter_launcher_icons 0.14.4.
+#
+# Aset dibuat dari branding/tagzero-logo-source.jpg (TagZero.jpg) dengan:
+#   python3 tool/generate_branding_assets.py
+#
+# Setelah aset tersedia, jalankan:
+#   dart run flutter_launcher_icons
+#
+# File yang dirujuk di bawah sudah tersedia di repo:
+# - assets/icon/tagzero_icon.png        : 1024x1024, latar krem #F3F0E7, tiket utuh
+# - assets/icon/tagzero_foreground.png  : 1024x1024 transparan, tiket dalam safe zone 66% (676 px)
+# - assets/icon/tagzero_monochrome.png  : 1024x1024 transparan, siluet satu warna untuk themed icon
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/tagzero_icon.png"
+  min_sdk_android: 24
+  adaptive_icon_background: "#F3F0E7"
+  adaptive_icon_foreground: "assets/icon/tagzero_foreground.png"
+  adaptive_icon_foreground_inset: 16
+  adaptive_icon_monochrome: "assets/icon/tagzero_monochrome.png"

@@ -1,0 +1,9 @@
+# Salin file ini menjadi android/key.properties untuk build lokal.
+# android/key.properties, *.jks, dan *.keystore sudah masuk .gitignore.
+# Di GitHub Actions, nilai di bawah diberikan lewat Secrets/env, bukan file ini.
+#
+# storeFile boleh relatif terhadap folder android/ atau berupa path absolut.
+storeFile=app/upload-keystore.jks
+storePassword=GANTI_DENGAN_PASSWORD_KEYSTORE
+keyAlias=tagzero
+keyPassword=GANTI_DENGAN_PASSWORD_KEY

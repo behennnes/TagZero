@@ -1,0 +1,221 @@
+import 'catalog_item.dart';
+
+/// Entri game milik pengguna: wishlist, keranjang, atau koleksi (owned).
+///
+/// Disimpan sebagai snapshot promo agar tetap terbaca meski katalog berubah.
+class UserGameEntry {
+  UserGameEntry({
+    required this.itemId,
+    required this.title,
+    required this.store,
+    required this.platforms,
+    required this.promoType,
+    required this.category,
+    required this.targetUrl,
+    required this.normalPriceIdr,
+    required this.salePriceIdr,
+    required this.addedAtUtc,
+    required this.updatedAtUtc,
+  });
+
+  factory UserGameEntry.fromCatalogItem(
+    CatalogItem item, {
+    required DateTime nowUtc,
+    DateTime? addedAtUtc,
+  }) {
+    return UserGameEntry(
+      itemId: item.id,
+      title: item.title,
+      store: item.store,
+      platforms: List<String>.unmodifiable(item.platforms),
+      promoType: item.promoType,
+      category: item.category,
+      targetUrl: item.targetUrl,
+      normalPriceIdr: item.normalPriceIdr,
+      salePriceIdr: item.salePriceIdr,
+      addedAtUtc: addedAtUtc ?? nowUtc,
+      updatedAtUtc: nowUtc,
+    );
+  }
+
+  final String itemId;
+  final String title;
+  final String store;
+  final List<String> platforms;
+  final String promoType;
+  final PromoCategory category;
+  final String targetUrl;
+  final int normalPriceIdr;
+  final int salePriceIdr;
+  final DateTime addedAtUtc;
+  final DateTime updatedAtUtc;
+
+  int get effectivePriceIdr => salePriceIdr < 0 ? 0 : salePriceIdr;
+
+  int get discountPercent {
+    if (normalPriceIdr <= 0) return 0;
+    if (salePriceIdr <= 0) return 100;
+    if (salePriceIdr >= normalPriceIdr) return 0;
+    return ((normalPriceIdr - salePriceIdr) * 100 / normalPriceIdr)
+        .round()
+        .clamp(0, 100);
+  }
+
+  UserGameEntry copyWith({DateTime? updatedAtUtc}) => UserGameEntry(
+    itemId: itemId,
+    title: title,
+    store: store,
+    platforms: platforms,
+    promoType: promoType,
+    category: category,
+    targetUrl: targetUrl,
+    normalPriceIdr: normalPriceIdr,
+    salePriceIdr: salePriceIdr,
+    addedAtUtc: addedAtUtc,
+    updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
+  );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'itemId': itemId,
+    'title': title,
+    'store': store,
+    'platforms': platforms,
+    'promoType': promoType,
+    'category': category.id,
+    'targetUrl': targetUrl,
+    'normalPriceIdr': normalPriceIdr,
+    'salePriceIdr': salePriceIdr,
+    'addedAtUtc': addedAtUtc.toUtc().toIso8601String(),
+    'updatedAtUtc': updatedAtUtc.toUtc().toIso8601String(),
+  };
+
+  factory UserGameEntry.fromJson(Map<String, dynamic> json) {
+    String requireString(String key) {
+      final value = json[key];
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('Entri game: "$key" tidak valid.');
+      }
+      return value;
+    }
+
+    int requireInt(String key) {
+      final value = json[key];
+      if (value is int) return value;
+      if (value is num) return value.round();
+      throw FormatException('Entri game: "$key" harus angka.');
+    }
+
+    DateTime requireDate(String key) {
+      final raw = json[key];
+      final parsed = raw is String ? DateTime.tryParse(raw) : null;
+      if (parsed == null) {
+        throw FormatException('Entri game: "$key" bukan tanggal ISO-8601.');
+      }
+      return parsed.toUtc();
+    }
+
+    final category = PromoCategory.tryParse(json['category']);
+    if (category == null) {
+      throw const FormatException('Entri game: kategori tidak dikenal.');
+    }
+    final rawPlatforms = json['platforms'];
+    final platforms = rawPlatforms is List
+        ? rawPlatforms.whereType<String>().toList(growable: false)
+        : const <String>[];
+    final targetUrl = requireString('targetUrl');
+    if (!targetUrl.startsWith('https://') && !targetUrl.startsWith('http://')) {
+      throw const FormatException('Entri game: targetUrl harus http(s).');
+    }
+    return UserGameEntry(
+      itemId: requireString('itemId'),
+      title: requireString('title'),
+      store: requireString('store'),
+      platforms: List<String>.unmodifiable(platforms),
+      promoType: (json['promoType'] is String && (json['promoType'] as String).isNotEmpty)
+          ? json['promoType'] as String
+          : 'Full Game',
+      category: category,
+      targetUrl: targetUrl,
+      normalPriceIdr: requireInt('normalPriceIdr'),
+      salePriceIdr: requireInt('salePriceIdr'),
+      addedAtUtc: requireDate('addedAtUtc'),
+      updatedAtUtc: requireDate('updatedAtUtc'),
+    );
+  }
+}
+
+/// Metadata akun tertaut yang aman diekspor.
+///
+/// Sengaja tidak memiliki field token, password, cookie, atau API key.
+class LinkedAccount {
+  const LinkedAccount({
+    required this.id,
+    required this.provider,
+    required this.label,
+    required this.linkedAtUtc,
+    required this.updatedAtUtc,
+  });
+
+  static const List<String> providers = <String>[
+    'Steam',
+    'Epic Games',
+    'GOG',
+    'itch.io',
+    'Google Play',
+    'Manual',
+  ];
+
+  final String id;
+  final String provider;
+  final String label;
+  final DateTime linkedAtUtc;
+  final DateTime updatedAtUtc;
+
+  LinkedAccount copyWith({
+    String? provider,
+    String? label,
+    DateTime? updatedAtUtc,
+  }) => LinkedAccount(
+    id: id,
+    provider: provider ?? this.provider,
+    label: label ?? this.label,
+    linkedAtUtc: linkedAtUtc,
+    updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
+  );
+
+  /// Hanya metadata non-rahasia yang ditulis.
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'provider': provider,
+    'label': label,
+    'linkedAtUtc': linkedAtUtc.toUtc().toIso8601String(),
+    'updatedAtUtc': updatedAtUtc.toUtc().toIso8601String(),
+  };
+
+  factory LinkedAccount.fromJson(Map<String, dynamic> json) {
+    String requireString(String key) {
+      final value = json[key];
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('Akun tertaut: "$key" tidak valid.');
+      }
+      return value.trim();
+    }
+
+    DateTime requireDate(String key) {
+      final raw = json[key];
+      final parsed = raw is String ? DateTime.tryParse(raw) : null;
+      if (parsed == null) {
+        throw FormatException('Akun tertaut: "$key" bukan tanggal ISO-8601.');
+      }
+      return parsed.toUtc();
+    }
+
+    return LinkedAccount(
+      id: requireString('id'),
+      provider: requireString('provider'),
+      label: requireString('label'),
+      linkedAtUtc: requireDate('linkedAtUtc'),
+      updatedAtUtc: requireDate('updatedAtUtc'),
+    );
+  }
+}

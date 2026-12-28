@@ -1,0 +1,72 @@
+name: tagzero
+description: "TagZero — agregator promo game lintas toko."
+publish_to: 'none'
+
+# Aturan versi: X.Y.Z untuk rilis fitur, +N selalu dinaikkan setiap APK dibagikan.
+# Contoh: 1.0.0+1 -> 1.0.1+2 -> 1.1.0+3.
+# Workflow GitHub Actions membaca nilai ini untuk nama artifact.
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.14.0
+  shared_preferences: ^2.5.6
+  file_picker: ^13.6.3
+  url_launcher: ^6.3.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: ^2.4.8
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/branding/
+  fonts:
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/PlusJakartaSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/JetBrainsMono-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/JetBrainsMono-SemiBold.ttf
+          weight: 600
+
+# Konfigurasi splash screen. Jalankan ulang setelah mengganti aset:
+#   dart run flutter_native_splash:create
+# Lalu terapkan ulang patch tema gelap NormalTheme dengan:
+#   python3 tool/patch_splash_styles.py
+#
+# Aset Android 12+ harus 1152x1152 px dan berada dalam lingkaran 768 px
+# tanpa icon_background_color. Aset pre-Android 12 berukuran 768x768 px
+# (ditampilkan 192 dp pada density 4x).
+flutter_native_splash:
+  color: "#0F1115"
+  color_dark: "#0F1115"
+  image: assets/icon/tagzero_splash.png
+  image_dark: assets/icon/tagzero_splash.png
+  android: true
+  ios: false
+  web: false
+  android_12:
+    color: "#0F1115"
+    color_dark: "#0F1115"
+    image: assets/icon/tagzero_splash_android12.png
+    image_dark: assets/icon/tagzero_splash_android12.png

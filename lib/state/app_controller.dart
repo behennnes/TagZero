@@ -1,0 +1,731 @@
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart' show ChangeNotifier, ThemeMode;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/constants.dart';
+import '../data/seed_catalog.dart';
+import '../models/catalog_item.dart';
+import '../models/filter_preset.dart';
+import '../models/filter_state.dart';
+import '../models/user_models.dart';
+import '../services/backup_codec.dart';
+import '../services/backup_file_picker.dart';
+import '../services/link_launcher.dart';
+import '../services/native_bridge.dart';
+import '../services/parsers.dart';
+
+enum CatalogFailureKind { offline, timeout, rateLimited }
+
+/// Status kegagalan katalog yang ditampilkan oleh empty state.
+///
+/// Pada tahap seed lokal, status ini tidak dibuat otomatis oleh jaringan;
+/// disediakan agar UI dan alur `Coba Lagi` siap saat adaptor live ditambahkan
+/// dan dapat diuji lewat controller.
+class CatalogFailure {
+  const CatalogFailure({
+    required this.kind,
+    required this.message,
+    this.retryAfter,
+    this.retryAtUtc,
+    this.staleCacheAtUtc,
+  });
+
+  factory CatalogFailure.offline({DateTime? staleCacheAtUtc}) => CatalogFailure(
+    kind: CatalogFailureKind.offline,
+    message:
+        'Koneksi internet tidak tersedia. Periksa jaringan lalu coba lagi.',
+    staleCacheAtUtc: staleCacheAtUtc,
+  );
+
+  factory CatalogFailure.timeout({DateTime? staleCacheAtUtc}) => CatalogFailure(
+    kind: CatalogFailureKind.timeout,
+    message: 'Permintaan katalog melewati batas waktu. Coba lagi sebentar.',
+    staleCacheAtUtc: staleCacheAtUtc,
+  );
+
+  /// HTTP 429 dengan estimasi dari header `Retry-After`.
+  factory CatalogFailure.rateLimited({
+    String? retryAfterHeader,
+    DateTime? nowUtc,
+    DateTime? staleCacheAtUtc,
+  }) {
+    final now = (nowUtc ?? DateTime.now()).toUtc();
+    final wait = RetryAfterParser.parse(retryAfterHeader, now: now);
+    return CatalogFailure(
+      kind: CatalogFailureKind.rateLimited,
+      message:
+          'Batas permintaan ke sumber promo tercapai (HTTP 429). '
+          'Tunggu sebentar sebelum mencoba lagi.',
+      retryAfter: wait,
+      retryAtUtc: wait == null ? null : now.add(wait),
+      staleCacheAtUtc: staleCacheAtUtc,
+    );
+  }
+
+  final CatalogFailureKind kind;
+  final String message;
+  final Duration? retryAfter;
+  final DateTime? retryAtUtc;
+  final DateTime? staleCacheAtUtc;
+}
+
+class BackupApplyOutcome {
+  const BackupApplyOutcome({
+    required this.mode,
+    required this.wishlistCount,
+    required this.cartCount,
+    required this.ownedCount,
+    required this.accountCount,
+    required this.presetCount,
+  });
+
+  final BackupApplyMode mode;
+  final int wishlistCount;
+  final int cartCount;
+  final int ownedCount;
+  final int accountCount;
+  final int presetCount;
+}
+
+/// Sumber kebenaran aplikasi: katalog seed, filter, preset, koleksi pengguna,
+/// backup, tema, dan status kegagalan katalog.
+class AppController extends ChangeNotifier {
+  AppController({
+    required this.prefs,
+    List<CatalogItem>? catalog,
+    DateTime Function()? clock,
+    NativeBridge? nativeBridge,
+    this.linkLauncher = const LinkLauncher(),
+    this.filePicker = const BackupFilePicker(),
+    CatalogFailure? initialFailure,
+  }) : _clock = clock ?? DateTime.now,
+       _nativeBridge = nativeBridge ?? NativeBridge(),
+       _failure = initialFailure {
+    _catalog = catalog ?? buildSeedCatalog(nowUtc: _now());
+    _load();
+  }
+
+  static Future<AppController> load({
+    List<CatalogItem>? catalog,
+    DateTime Function()? clock,
+    NativeBridge? nativeBridge,
+    LinkLauncher linkLauncher = const LinkLauncher(),
+    BackupFilePicker filePicker = const BackupFilePicker(),
+    CatalogFailure? initialFailure,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    return AppController(
+      prefs: prefs,
+      catalog: catalog,
+      clock: clock,
+      nativeBridge: nativeBridge,
+      linkLauncher: linkLauncher,
+      filePicker: filePicker,
+      initialFailure: initialFailure,
+    );
+  }
+
+  static const int pageSize = 15;
+
+  final SharedPreferences prefs;
+  final DateTime Function() _clock;
+  final NativeBridge _nativeBridge;
+  final LinkLauncher linkLauncher;
+  final BackupFilePicker filePicker;
+
+  late final List<CatalogItem> _catalog;
+  final Map<PromoCategory, FilterState> _filters = <PromoCategory, FilterState>{};
+  final Map<PromoCategory, SortOption> _sorts = <PromoCategory, SortOption>{};
+  final Map<PromoCategory, int> _pages = <PromoCategory, int>{
+    PromoCategory.free: 0,
+    PromoCategory.sale: 0,
+  };
+  final Map<String, UserGameEntry> _wishlist = <String, UserGameEntry>{};
+  final Map<String, UserGameEntry> _cart = <String, UserGameEntry>{};
+  final Map<String, UserGameEntry> _owned = <String, UserGameEntry>{};
+
+  List<FilterPreset> _presets = <FilterPreset>[];
+  List<LinkedAccount> _accounts = <LinkedAccount>[];
+  bool _darkMode = true;
+  int _tabIndex = 0;
+  PromoCategory _category = PromoCategory.free;
+  CatalogFailure? _failure;
+
+  DateTime _now() => _clock().toUtc();
+
+  // ---------------------------------------------------------------------------
+  // Muat & simpan
+  // ---------------------------------------------------------------------------
+
+  void _load() {
+    _darkMode = prefs.getString(StorageKeys.themeMode) != 'light';
+    for (final category in PromoCategory.values) {
+      _filters[category] = _readFilter(category);
+    }
+    _presets = _readPresets();
+    _accounts = _readAccounts();
+    _readEntries(StorageKeys.wishlist, _wishlist);
+    _readEntries(StorageKeys.cart, _cart);
+    _readEntries(StorageKeys.owned, _owned);
+  }
+
+  FilterState _readFilter(PromoCategory category) {
+    final key = category == PromoCategory.free
+        ? StorageKeys.filterFree
+        : StorageKeys.filterSale;
+    final raw = prefs.getString(key);
+    if (raw == null || raw.isEmpty) {
+      _sorts[category] = SortOption.defaultFor(category);
+      return FilterState.empty();
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final map = Map<String, dynamic>.from(decoded);
+        final sort = SortOption.tryParse(map.remove('sortOption'));
+        _sorts[category] = sort ?? SortOption.defaultFor(category);
+        return FilterState.fromJson(map);
+      }
+    } on Object {
+      // Data lokal rusak: kembali ke default tanpa crash.
+    }
+    _sorts[category] = SortOption.defaultFor(category);
+    return FilterState.empty();
+  }
+
+  List<FilterPreset> _readPresets() {
+    final seeded = prefs.getBool(StorageKeys.presetsSeeded) == true;
+    if (!seeded) {
+      final initial = FilterPreset.builtins();
+      _presets = initial;
+      prefs.setBool(StorageKeys.presetsSeeded, true);
+      _persistPresets();
+      return initial;
+    }
+    final raw = prefs.getString(StorageKeys.presets);
+    if (raw == null || raw.isEmpty) return <FilterPreset>[];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return <FilterPreset>[];
+      final result = <FilterPreset>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          result.add(
+            FilterPreset.fromJson(Map<String, dynamic>.from(item)),
+          );
+        } on FormatException {
+          // Lewati preset yang rusak; preset lain tetap dimuat.
+        }
+      }
+      return result;
+    } on Object {
+      return <FilterPreset>[];
+    }
+  }
+
+  void _readEntries(String key, Map<String, UserGameEntry> target) {
+    final raw = prefs.getString(key);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          final entry = UserGameEntry.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          target[entry.itemId] = entry;
+        } on FormatException {
+          // Lewati entri rusak.
+        }
+      }
+    } on Object {
+      // Abaikan data rusak.
+    }
+  }
+
+  List<LinkedAccount> _readAccounts() {
+    final raw = prefs.getString(StorageKeys.linkedAccounts);
+    if (raw == null || raw.isEmpty) return <LinkedAccount>[];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return <LinkedAccount>[];
+      final result = <LinkedAccount>[];
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          result.add(
+            LinkedAccount.fromJson(Map<String, dynamic>.from(item)),
+          );
+        } on FormatException {
+          // Lewati akun rusak.
+        }
+      }
+      return result;
+    } on Object {
+      return <LinkedAccount>[];
+    }
+  }
+
+  void _persistFilters() {
+    for (final category in PromoCategory.values) {
+      final key = category == PromoCategory.free
+          ? StorageKeys.filterFree
+          : StorageKeys.filterSale;
+      final payload = <String, dynamic>{
+        ..._filters[category]!.toJson(),
+        'sortOption': _sorts[category]!.id,
+      };
+      prefs.setString(key, jsonEncode(payload));
+    }
+  }
+
+  void _persistPresets() {
+    prefs.setString(
+      StorageKeys.presets,
+      jsonEncode(_presets.map((preset) => preset.toJson()).toList()),
+    );
+    prefs.setBool(StorageKeys.presetsSeeded, true);
+  }
+
+  void _persistEntries(String key, Map<String, UserGameEntry> entries) {
+    final list = _sortedEntries(entries).map((entry) => entry.toJson()).toList();
+    prefs.setString(key, jsonEncode(list));
+  }
+
+  void _persistAccounts() {
+    prefs.setString(
+      StorageKeys.linkedAccounts,
+      jsonEncode(_accounts.map((account) => account.toJson()).toList()),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Navigasi & tema
+  // ---------------------------------------------------------------------------
+
+  int get tabIndex => _tabIndex;
+  PromoCategory get category => _category;
+  bool get isDarkMode => _darkMode;
+  ThemeMode get themeMode => _darkMode ? ThemeMode.dark : ThemeMode.light;
+  CatalogFailure? get failure => _failure;
+  List<CatalogItem> get catalog => List<CatalogItem>.unmodifiable(_catalog);
+
+  void setTab(int index) {
+    final next = index.clamp(0, 2);
+    if (next == _tabIndex) return;
+    _tabIndex = next;
+    notifyListeners();
+  }
+
+  void setCategory(PromoCategory category) {
+    if (_category == category) {
+      if (_tabIndex != 0) {
+        _tabIndex = 0;
+        notifyListeners();
+      }
+      return;
+    }
+    _category = category;
+    _tabIndex = 0;
+    notifyListeners();
+  }
+
+  void setDarkMode(bool value) {
+    if (_darkMode == value) return;
+    _darkMode = value;
+    prefs.setString(StorageKeys.themeMode, value ? 'dark' : 'light');
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Filter, sort, halaman
+  // ---------------------------------------------------------------------------
+
+  FilterState filterFor(PromoCategory category) => _filters[category]!;
+  SortOption sortFor(PromoCategory category) => _sorts[category]!;
+  FilterState get currentFilter => _filters[_category]!;
+  SortOption get currentSort => _sorts[_category]!;
+  SortOption get defaultSort => SortOption.defaultFor(_category);
+
+  int get currentPage => _pages[_category] ?? 0;
+
+  bool get hasActiveFilter => currentFilter.isActive;
+
+  /// `Reset Semua` relevan saat filter aktif atau urutan bukan default.
+  bool get hasAnyCatalogAdjustment =>
+      currentFilter.isActive || currentSort != defaultSort;
+
+  int get sheetFilterCount => currentFilter.sheetActiveCount(_category);
+
+  List<CatalogItem> get filteredItems =>
+      currentFilter.apply(_catalog, _category, currentSort);
+
+  int get totalFiltered => filteredItems.length;
+
+  int get totalPages {
+    final total = totalFiltered;
+    if (total == 0) return 1;
+    return (total / pageSize).ceil();
+  }
+
+  int get safePage {
+    final pages = totalPages;
+    if (currentPage >= pages) return pages - 1;
+    if (currentPage < 0) return 0;
+    return currentPage;
+  }
+
+  List<CatalogItem> get pagedItems {
+    if (_failure != null) return const <CatalogItem>[];
+    final items = filteredItems;
+    if (items.isEmpty) return const <CatalogItem>[];
+    final start = safePage * pageSize;
+    if (start >= items.length) return const <CatalogItem>[];
+    final end = (start + pageSize).clamp(0, items.length);
+    return items.sublist(start, end);
+  }
+
+  List<CatalogItem> get currentTabItems => pagedItems;
+
+  void _setFilter(FilterState next, {bool resetPage = true}) {
+    _filters[_category] = next;
+    if (resetPage) _pages[_category] = 0;
+    _persistFilters();
+    notifyListeners();
+  }
+
+  void setQuery(String query) =>
+      _setFilter(currentFilter.copyWith(query: query));
+
+  void setExact(bool exact) => _setFilter(currentFilter.copyWith(exact: exact));
+
+  void togglePlatform(String platform) {
+    final next = Set<String>.of(currentFilter.platforms);
+    if (!next.remove(platform)) next.add(platform);
+    _setFilter(currentFilter.copyWith(platforms: next));
+  }
+
+  /// Terapkan hasil bottom sheet filter untuk tab aktif.
+  void applyFilterState(FilterState filter) => _setFilter(filter);
+
+  void setSort(SortOption sort) {
+    if (_sorts[_category] == sort) return;
+    _sorts[_category] = sort;
+    _pages[_category] = 0;
+    _persistFilters();
+    notifyListeners();
+  }
+
+  /// Reset filter (termasuk pencarian & platform) dan kembalikan urutan default.
+  void resetAll() {
+    final changed =
+        currentFilter.isActive || currentSort != defaultSort || currentPage != 0;
+    _filters[_category] = FilterState.empty();
+    _sorts[_category] = defaultSort;
+    _pages[_category] = 0;
+    if (changed) {
+      _persistFilters();
+      notifyListeners();
+    }
+  }
+
+  void setPage(int page) {
+    final next = page.clamp(0, totalPages - 1);
+    if ((_pages[_category] ?? 0) == next) return;
+    _pages[_category] = next;
+    notifyListeners();
+  }
+
+  void nextPage() => setPage(safePage + 1);
+  void previousPage() => setPage(safePage - 1);
+
+  // ---------------------------------------------------------------------------
+  // Preset
+  // ---------------------------------------------------------------------------
+
+  List<FilterPreset> get presets => List<FilterPreset>.unmodifiable(_presets);
+
+  FilterPreset? presetById(String id) {
+    for (final preset in _presets) {
+      if (preset.id == id) return preset;
+    }
+    return null;
+  }
+
+  /// Simpan filter tab aktif sebagai preset pengguna.
+  FilterPreset savePreset(String rawName) {
+    final name = rawName.trim();
+    if (name.isEmpty) {
+      throw ArgumentError.value(rawName, 'name', 'Nama preset wajib diisi');
+    }
+    var id = 'preset-${_now().microsecondsSinceEpoch}';
+    var suffix = 1;
+    while (presetById(id) != null) {
+      id = 'preset-${_now().microsecondsSinceEpoch}-${suffix++}';
+    }
+    final preset = FilterPreset(
+      id: id,
+      name: name,
+      filterState: currentFilter,
+      category: _category,
+      sortOption: currentSort,
+    );
+    _presets = <FilterPreset>[..._presets, preset];
+    _persistPresets();
+    notifyListeners();
+    return preset;
+  }
+
+  /// Terapkan preset: pindah ke tab Katalog, set segmen kategori, filter,
+  /// urutan, dan halaman 0.
+  void applyPreset(String id) {
+    final preset = presetById(id);
+    if (preset == null) return;
+    _tabIndex = 0;
+    _category = preset.category;
+    _filters[preset.category] = preset.filterState;
+    _sorts[preset.category] = preset.sortOption;
+    _pages[preset.category] = 0;
+    _persistFilters();
+    notifyListeners();
+  }
+
+  /// Hapus preset. Flag `presetsSeeded` tetap `true`, sehingga preset bawaan
+  /// yang dihapus tidak muncul kembali saat aplikasi dibuka ulang.
+  bool deletePreset(String id) {
+    final before = _presets.length;
+    _presets = _presets.where((preset) => preset.id != id).toList();
+    if (_presets.length == before) return false;
+    _persistPresets();
+    notifyListeners();
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Wishlist, keranjang, koleksi, akun tertaut
+  // ---------------------------------------------------------------------------
+
+  static List<UserGameEntry> _sortedEntries(
+    Map<String, UserGameEntry> entries,
+  ) {
+    final list = entries.values.toList();
+    list.sort((a, b) {
+      final byUpdated = b.updatedAtUtc.compareTo(a.updatedAtUtc);
+      return byUpdated != 0 ? byUpdated : a.itemId.compareTo(b.itemId);
+    });
+    return list;
+  }
+
+  List<UserGameEntry> get wishlist => _sortedEntries(_wishlist);
+  List<UserGameEntry> get cart => _sortedEntries(_cart);
+  List<UserGameEntry> get owned => _sortedEntries(_owned);
+  List<LinkedAccount> get linkedAccounts =>
+      List<LinkedAccount>.unmodifiable(_accounts);
+
+  bool isInWishlist(String itemId) => _wishlist.containsKey(itemId);
+  bool isInCart(String itemId) => _cart.containsKey(itemId);
+  bool isOwned(String itemId) => _owned.containsKey(itemId);
+
+  bool _toggleEntry(
+    Map<String, UserGameEntry> target,
+    CatalogItem item,
+    String storageKey,
+  ) {
+    final bool nowPresent;
+    if (target.containsKey(item.id)) {
+      target.remove(item.id);
+      nowPresent = false;
+    } else {
+      target[item.id] = UserGameEntry.fromCatalogItem(item, nowUtc: _now());
+      nowPresent = true;
+    }
+    _persistEntries(storageKey, target);
+    notifyListeners();
+    return nowPresent;
+  }
+
+  bool toggleWishlist(CatalogItem item) =>
+      _toggleEntry(_wishlist, item, StorageKeys.wishlist);
+
+  bool toggleCart(CatalogItem item) =>
+      _toggleEntry(_cart, item, StorageKeys.cart);
+
+  bool toggleOwned(CatalogItem item) =>
+      _toggleEntry(_owned, item, StorageKeys.owned);
+
+  bool removeWishlistItem(String itemId) =>
+      _removeEntry(_wishlist, itemId, StorageKeys.wishlist);
+
+  bool removeCartItem(String itemId) =>
+      _removeEntry(_cart, itemId, StorageKeys.cart);
+
+  bool removeOwnedItem(String itemId) =>
+      _removeEntry(_owned, itemId, StorageKeys.owned);
+
+  bool _removeEntry(
+    Map<String, UserGameEntry> target,
+    String itemId,
+    String storageKey,
+  ) {
+    if (target.remove(itemId) == null) return false;
+    _persistEntries(storageKey, target);
+    notifyListeners();
+    return true;
+  }
+
+  LinkedAccount addLinkedAccount({
+    required String provider,
+    required String label,
+  }) {
+    final now = _now();
+    final safeProvider = LinkedAccount.providers.contains(provider)
+        ? provider
+        : 'Manual';
+    final safeLabel = label.trim().isEmpty ? safeProvider : label.trim();
+    var id = 'acc-${now.microsecondsSinceEpoch}';
+    var suffix = 1;
+    while (_accounts.any((account) => account.id == id)) {
+      id = 'acc-${now.microsecondsSinceEpoch}-${suffix++}';
+    }
+    final account = LinkedAccount(
+      id: id,
+      provider: safeProvider,
+      label: safeLabel,
+      linkedAtUtc: now,
+      updatedAtUtc: now,
+    );
+    _accounts = <LinkedAccount>[..._accounts, account];
+    _persistAccounts();
+    notifyListeners();
+    return account;
+  }
+
+  bool removeLinkedAccount(String id) {
+    final before = _accounts.length;
+    _accounts = _accounts.where((account) => account.id != id).toList();
+    if (_accounts.length == before) return false;
+    _persistAccounts();
+    notifyListeners();
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Backup & restore
+  // ---------------------------------------------------------------------------
+
+  BackupData buildBackupData() {
+    return BackupData(
+      exportedAtUtc: _now(),
+      appVersion: AppInfo.version,
+      wishlist: wishlist,
+      cart: cart,
+      owned: owned,
+      linkedAccounts: linkedAccounts,
+      filters: Map<PromoCategory, FilterState>.of(_filters),
+      sorts: Map<PromoCategory, SortOption>.of(_sorts),
+      presets: List<FilterPreset>.of(_presets),
+    );
+  }
+
+  String encodeBackup() => BackupCodec.encode(buildBackupData());
+
+  /// Nama berkas aman: hanya huruf kecil, angka, dan tanda hubung.
+  String buildBackupFileName() {
+    final wib = _now().add(const Duration(hours: 7));
+    String two(int value) => value.toString().padLeft(2, '0');
+    final stamp =
+        '${wib.year}${two(wib.month)}${two(wib.day)}-'
+        '${two(wib.hour)}${two(wib.minute)}${two(wib.second)}';
+    return 'tagzero-backup-$stamp.json';
+  }
+
+  Future<void> exportBackup() {
+    return _nativeBridge.shareBackup(
+      json: encodeBackup(),
+      fileName: buildBackupFileName(),
+    );
+  }
+
+  /// Pilih berkas dengan `FileType.any`, lalu validasi ekstensi, ukuran 2 MB,
+  /// dan isi JSON. Mengembalikan `null` bila dialog dibatalkan.
+  Future<BackupData?> pickBackup() async {
+    final picked = await filePicker.pick();
+    if (picked == null) return null;
+    return BackupCodec.decodeBytes(
+      fileName: picked.name,
+      bytes: picked.bytes,
+      reportedSize: picked.size,
+    );
+  }
+
+  BackupApplyOutcome applyBackup(BackupData incoming, BackupApplyMode mode) {
+    final local = buildBackupData();
+    final result = BackupCodec.apply(local, incoming, mode);
+
+    _wishlist
+      ..clear()
+      ..addEntries(result.wishlist.map((e) => MapEntry(e.itemId, e)));
+    _cart
+      ..clear()
+      ..addEntries(result.cart.map((e) => MapEntry(e.itemId, e)));
+    _owned
+      ..clear()
+      ..addEntries(result.owned.map((e) => MapEntry(e.itemId, e)));
+    _accounts = List<LinkedAccount>.of(result.linkedAccounts);
+    _presets = List<FilterPreset>.of(result.presets);
+    if (mode == BackupApplyMode.replace) {
+      for (final category in PromoCategory.values) {
+        _filters[category] = result.filters[category]!;
+        _sorts[category] = result.sorts[category]!;
+        _pages[category] = 0;
+      }
+    }
+
+    _persistEntries(StorageKeys.wishlist, _wishlist);
+    _persistEntries(StorageKeys.cart, _cart);
+    _persistEntries(StorageKeys.owned, _owned);
+    _persistAccounts();
+    _persistPresets();
+    if (mode == BackupApplyMode.replace) _persistFilters();
+    notifyListeners();
+
+    return BackupApplyOutcome(
+      mode: mode,
+      wishlistCount: _wishlist.length,
+      cartCount: _cart.length,
+      ownedCount: _owned.length,
+      accountCount: _accounts.length,
+      presetCount: _presets.length,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Native & tautan
+  // ---------------------------------------------------------------------------
+
+  Future<void> sharePromoText(String text, {String? subject}) =>
+      _nativeBridge.shareText(text, subject: subject);
+
+  Future<bool> openExternalUrl(String url) => linkLauncher.openExternal(url);
+
+  // ---------------------------------------------------------------------------
+  // Status katalog (empty state)
+  // ---------------------------------------------------------------------------
+
+  void setFailure(CatalogFailure? failure) {
+    if (identical(_failure, failure)) return;
+    _failure = failure;
+    notifyListeners();
+  }
+
+  /// Aksi `Coba Lagi`: pada tahap seed lokal cukup memulihkan katalog lokal.
+  void retryCatalog() {
+    if (_failure == null) return;
+    _failure = null;
+    notifyListeners();
+  }
+}
