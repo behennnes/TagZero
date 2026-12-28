@@ -2,7 +2,7 @@
 
 ![Build TagZero APK](https://github.com/behennnes/TagZero/actions/workflows/build-apk.yml/badge.svg)
 
-Aplikasi Android agregator promo game gratis dan diskon lintas platform yang dibangun dengan **Flutter**. Dirancang dengan antarmuka minimalis berfokus pada keterbacaan (*anti-slop*), penyimpanan lokal, dan backup portabel tanpa bergantung pada server backend pribadi.
+Aplikasi Android agregator promo game gratis dan diskon lintas platform yang dibangun dengan **Flutter**. Dirancang dengan antarmuka minimalis berfokus pada keterbacaan , penyimpanan lokal, dan backup portabel tanpa bergantung pada server backend pribadi.
 
 > **Status pengembangan:** Tahap Bagian 1-3 (`1.0.0+1`) selesai dan build APK `arm64-v8a` berjalan di GitHub Actions. Katalog promo saat ini masih memakai **seed data lokal**; integrasi API live dijadwalkan pada tahap berikutnya.
 
