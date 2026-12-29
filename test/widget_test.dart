@@ -19,6 +19,8 @@ import 'package:tagzero/services/native_bridge.dart';
 import 'package:tagzero/state/app_controller.dart';
 import 'package:tagzero/ui/widgets/common.dart';
 
+import 'support/fakes.dart';
+
 final DateTime fixedNow = DateTime.utc(2026, 12, 28, 3);
 
 class FakeNativeBridge extends NativeBridge {
@@ -74,6 +76,7 @@ Future<AppController> newController({
     nativeBridge: native ?? FakeNativeBridge(),
     linkLauncher: launcher ?? FakeLinkLauncher(),
     filePicker: picker ?? FakeBackupFilePicker(),
+    credentialStore: FakeCredentialStore(),
     initialFailure: failure,
   );
 }
@@ -906,7 +909,9 @@ void main() {
       expect(find.text('Akun GOG ditambahkan.'), findsOneWidget);
       await dismissSnackBars(tester);
 
-      await tester.tap(find.byKey(Key('remove-account-${account.id}')));
+      await tester.tap(find.byKey(Key('account-card-${account.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('account-delete-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('confirm-remove-account')), findsOneWidget);
       await tester.tap(find.byKey(const Key('confirm-remove-account')));

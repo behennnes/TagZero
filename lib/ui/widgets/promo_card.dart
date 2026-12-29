@@ -4,6 +4,7 @@ import '../../core/design/app_palette.dart';
 import '../../core/design/app_theme.dart';
 import '../../core/formatters.dart';
 import '../../models/catalog_item.dart';
+import '../../services/ownership_matcher.dart';
 import '../../state/app_scope.dart';
 import '../promo_actions.dart';
 import 'common.dart';
@@ -181,7 +182,7 @@ class PromoCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final wished = controller.isInWishlist(item.id);
     final inCart = controller.isInCart(item.id);
-    final owned = controller.isOwned(item.id);
+    final ownership = controller.ownershipFor(item);
     final endsAt = item.endsAtUtc;
     final urgent = Formatters.isUrgent(endsAt, DateTime.now().toUtc());
 
@@ -224,9 +225,10 @@ class PromoCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (owned) ...<Widget>[
+                        if (ownership != null) ...<Widget>[
                           const SizedBox(width: 8),
                           Container(
+                            key: Key('owned-badge-${item.id}'),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 6,
                               vertical: 3,
@@ -240,7 +242,9 @@ class PromoCard extends StatelessWidget {
                               ),
                             ),
                             child: MonoText(
-                              'DIMILIKI',
+                              ownership.isEstimate
+                                  ? 'DIMILIKI · PERKIRAAN'
+                                  : 'DIMILIKI',
                               style: TextStyle(
                                 fontSize: 9.5,
                                 fontWeight: FontWeight.w600,
@@ -500,7 +504,7 @@ class PromoDetailSheet extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final wished = controller.isInWishlist(item.id);
     final inCart = controller.isInCart(item.id);
-    final owned = controller.isOwned(item.id);
+    final ownership = controller.ownershipFor(item);
     final endsAt = item.endsAtUtc;
     final now = DateTime.now().toUtc();
     final urgent = Formatters.isUrgent(endsAt, now);
@@ -701,10 +705,15 @@ class PromoDetailSheet extends StatelessWidget {
                       ),
                     ],
                   ),
-                  if (owned) ...<Widget>[
+                  if (ownership != null) ...<Widget>[
                     const SizedBox(height: 10),
                     Text(
-                      'Sudah ditandai sebagai dimiliki di koleksi lokal.',
+                      ownership.isEstimate
+                          ? 'Dimiliki (perkiraan): cocok dengan judul library '
+                                '${ownership.provider} yang tersinkron.'
+                          : ownership.basis == OwnershipMatchBasis.manual
+                          ? 'Sudah ditandai sebagai dimiliki di koleksi lokal.'
+                          : 'Cocok dengan library ${ownership.provider} yang tersinkron.',
                       style: textTheme.bodySmall,
                     ),
                   ],

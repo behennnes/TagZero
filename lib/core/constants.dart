@@ -37,6 +37,11 @@ abstract final class Endpoints {
     final encoded = Uri.encodeQueryComponent(dealId.trim());
     return 'https://www.cheapshark.com/redirect?dealID=$encoded';
   }
+
+  static const String steamApiBaseUrl = 'https://api.steampowered.com';
+  static const String steamApiKeyPage = 'https://steamcommunity.com/dev/apikey';
+  static const String itchApiBaseUrl = 'https://api.itch.io';
+  static const String itchApiKeyPage = 'https://itch.io/user/settings/api-keys';
 }
 
 /// Batas dan kunci penyimpanan lokal.
@@ -56,6 +61,10 @@ abstract final class StorageKeys {
   static const String catalogCache = '${prefix}cache.catalog.v1';
   static const String cheapSharkStores = '${prefix}cache.cheapshark_stores.v1';
   static const String exchangeRate = '${prefix}cache.exchange_rate.v1';
+
+  /// Snapshot profil/library hasil sinkronisasi akun. Non-rahasia dan tidak
+  /// pernah ikut Backup JSON.
+  static const String accountSyncCache = '${prefix}cache.account_sync.v1';
 }
 
 /// Batas cache jaringan dan nilai fallback yang aman.

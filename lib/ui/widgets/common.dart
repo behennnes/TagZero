@@ -586,15 +586,16 @@ Future<bool> showConfirmDialog(
           const SizedBox(height: 8),
           Text(message, style: textTheme.bodySmall),
           const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
             children: <Widget>[
               AppButton(
                 label: cancelLabel,
                 variant: AppButtonVariant.ghost,
                 onPressed: () => Navigator.of(dialogContext).pop(false),
               ),
-              const SizedBox(width: 8),
               AppButton(
                 key: confirmKey,
                 label: confirmLabel,

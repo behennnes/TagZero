@@ -3,6 +3,11 @@ package com.tagzero.app
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -17,12 +22,14 @@ import java.nio.charset.StandardCharsets
  * - `shareText`: membuka share sheet Android untuk teks promo (ACTION_SEND text/plain).
  * - `shareBackup`: menulis JSON backup ke `cacheDir/exports/`, lalu membagikan berkas
  *   lewat FileProvider (`<applicationId>.fileprovider`) dengan izin baca sementara.
+ * - `scanInstalledGames`: membaca aplikasi berkategori game secara lokal (opt-in).
  */
 class MainActivity : FlutterActivity() {
     private val channelName = "com.tagzero.app/native"
     private val maxBackupBytes = 2 * 1024 * 1024
     private val maxExportsKept = 5
     private val exportDirName = "exports"
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -32,6 +39,7 @@ class MainActivity : FlutterActivity() {
                     when (call.method) {
                         "shareText" -> handleShareText(call, result)
                         "shareBackup" -> handleShareBackup(call, result)
+                        "scanInstalledGames" -> handleScanInstalledGames(result)
                         else -> result.notImplemented()
                     }
                 } catch (error: Exception) {
@@ -111,6 +119,79 @@ class MainActivity : FlutterActivity() {
         } catch (error: ActivityNotFoundException) {
             result.error("NO_SHARE_TARGET", "Tidak ada aplikasi untuk membagikan backup", null)
         }
+    }
+
+    /**
+     * Query PackageManager dijalankan di luar main thread. Semua balasan
+     * `result.success`/`result.error` diposting kembali ke main thread.
+     */
+    private fun handleScanInstalledGames(result: MethodChannel.Result) {
+        val pm = packageManager
+        val selfPackage = packageName
+        Thread {
+            try {
+                val games = queryInstalledGames(pm, selfPackage)
+                mainHandler.post { result.success(games) }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    result.error(
+                        "SCAN_FAILED",
+                        error.message ?: "Gagal memindai game di perangkat",
+                        null,
+                    )
+                }
+            }
+        }.start()
+    }
+
+    private fun queryInstalledGames(
+        pm: PackageManager,
+        selfPackage: String,
+    ): List<Map<String, String>> {
+        val applications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getInstalledApplications(0)
+        }
+        val games = mutableListOf<Map<String, String>>()
+        for (app in applications) {
+            if (app.packageName == selfPackage) continue
+            val isGame = isGameApplication(app)
+            if (!isGame) continue
+            val versionName = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(
+                        app.packageName,
+                        PackageManager.PackageInfoFlags.of(0L),
+                    ).versionName.orEmpty()
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+                }
+            } catch (_: PackageManager.NameNotFoundException) {
+                continue
+            }
+            games.add(
+                mapOf(
+                    "appName" to pm.getApplicationLabel(app).toString(),
+                    "packageName" to app.packageName,
+                    "versionName" to versionName,
+                ),
+            )
+        }
+        games.sortBy { it["appName"]?.lowercase() ?: "" }
+        return games
+    }
+
+    private fun isGameApplication(app: ApplicationInfo): Boolean {
+        val categoryGame = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            app.category == ApplicationInfo.CATEGORY_GAME
+        val categoryFallbackAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            app.category == ApplicationInfo.CATEGORY_UNDEFINED
+        @Suppress("DEPRECATION")
+        val flagGame = (app.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+        return categoryGame || (categoryFallbackAllowed && flagGame)
     }
 
     /**

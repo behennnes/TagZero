@@ -1,22 +1,30 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart' show ChangeNotifier, ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
 import '../data/seed_catalog.dart';
+import '../models/account_sync.dart';
 import '../models/catalog_item.dart';
 import '../models/filter_preset.dart';
 import '../models/filter_state.dart';
 import '../models/promo_source.dart';
 import '../models/user_models.dart';
+import '../services/account_sync_service.dart';
+import '../services/api/itch_client.dart';
+import '../services/api/steam_client.dart';
 import '../services/backup_codec.dart';
 import '../services/backup_file_picker.dart';
 import '../services/catalog_cache.dart';
 import '../services/catalog_repository.dart';
 import '../services/link_launcher.dart';
 import '../services/native_bridge.dart';
+import '../services/ownership_matcher.dart';
 import '../services/parsers.dart';
+import '../services/security/credential_store.dart';
 
 enum CatalogFailureKind { offline, timeout, rateLimited }
 
@@ -103,9 +111,20 @@ class AppController extends ChangeNotifier {
     this.filePicker = const BackupFilePicker(),
     CatalogFailure? initialFailure,
     CatalogRepository? repository,
+    CredentialStore? credentialStore,
+    AccountSyncService? accountSyncService,
   }) : _clock = clock ?? DateTime.now,
        _nativeBridge = nativeBridge ?? NativeBridge(),
        _failure = initialFailure {
+    _credentialStore = credentialStore ?? FlutterSecureStorageCredentialStore();
+    _syncService =
+        accountSyncService ??
+        AccountSyncService(
+          credentials: _credentialStore,
+          steam: SteamApiClient(http.Client(), clock: _clock),
+          itch: ItchApiClient(http.Client(), clock: _clock),
+          clock: _clock,
+        );
     _repository = repository ?? CatalogRepository(prefs: prefs, clock: _clock);
     _seedCatalog = catalog ?? buildSeedCatalog(nowUtc: _now());
     _rate = _repository.initialRate(nowUtc: _now());
@@ -130,9 +149,11 @@ class AppController extends ChangeNotifier {
     BackupFilePicker filePicker = const BackupFilePicker(),
     CatalogFailure? initialFailure,
     CatalogRepository? repository,
+    CredentialStore? credentialStore,
+    AccountSyncService? accountSyncService,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    return AppController(
+    final controller = AppController(
       prefs: prefs,
       catalog: catalog,
       clock: clock,
@@ -141,7 +162,11 @@ class AppController extends ChangeNotifier {
       filePicker: filePicker,
       initialFailure: initialFailure,
       repository: repository,
+      credentialStore: credentialStore,
+      accountSyncService: accountSyncService,
     );
+    await controller.initializeCredentials();
+    return controller;
   }
 
   static const int pageSize = 15;
@@ -153,6 +178,8 @@ class AppController extends ChangeNotifier {
   final BackupFilePicker filePicker;
 
   late final CatalogRepository _repository;
+  late final CredentialStore _credentialStore;
+  late final AccountSyncService _syncService;
   late List<CatalogItem> _catalog;
   late final List<CatalogItem> _seedCatalog;
   late FxRate _rate;
@@ -176,6 +203,10 @@ class AppController extends ChangeNotifier {
 
   List<FilterPreset> _presets = <FilterPreset>[];
   List<LinkedAccount> _accounts = <LinkedAccount>[];
+  final Map<String, AccountSyncRecord> _syncRecords =
+      <String, AccountSyncRecord>{};
+  final Set<String> _connectedAccounts = <String>{};
+  final Set<String> _syncingAccounts = <String>{};
   bool _darkMode = true;
   int _tabIndex = 0;
   PromoCategory _category = PromoCategory.free;
@@ -194,6 +225,7 @@ class AppController extends ChangeNotifier {
     }
     _presets = _readPresets();
     _accounts = _readAccounts();
+    _readSyncRecords();
     _readEntries(StorageKeys.wishlist, _wishlist);
     _readEntries(StorageKeys.cart, _cart);
     _readEntries(StorageKeys.owned, _owned);
@@ -282,7 +314,12 @@ class AppController extends ChangeNotifier {
       for (final item in decoded) {
         if (item is! Map) continue;
         try {
-          result.add(LinkedAccount.fromJson(Map<String, dynamic>.from(item)));
+          result.add(
+            LinkedAccount.fromJson(
+              Map<String, dynamic>.from(item),
+              includeLocalFields: true,
+            ),
+          );
         } on FormatException {
           // Lewati akun rusak.
         }
@@ -321,10 +358,37 @@ class AppController extends ChangeNotifier {
     prefs.setString(key, jsonEncode(list));
   }
 
+  void _readSyncRecords() {
+    final raw = prefs.getString(StorageKeys.accountSyncCache);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      for (final entry in decoded.entries) {
+        final key = entry.key;
+        if (key is! String) continue;
+        final record = AccountSyncRecord.tryFromJson(entry.value);
+        if (record != null) _syncRecords[key] = record;
+      }
+    } on Object {
+      // Cache rusak diabaikan; akun tetap tampil sebagai lokal/manual.
+    }
+  }
+
   void _persistAccounts() {
     prefs.setString(
       StorageKeys.linkedAccounts,
-      jsonEncode(_accounts.map((account) => account.toJson()).toList()),
+      jsonEncode(_accounts.map((account) => account.toLocalJson()).toList()),
+    );
+  }
+
+  Future<void> _persistSyncRecords() async {
+    await prefs.setString(
+      StorageKeys.accountSyncCache,
+      jsonEncode(<String, dynamic>{
+        for (final entry in _syncRecords.entries)
+          entry.key: entry.value.toJson(),
+      }),
     );
   }
 
@@ -614,9 +678,33 @@ class AppController extends ChangeNotifier {
     return true;
   }
 
+  String? _optionalText(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  Future<void> initializeCredentials() async {
+    final connected = <String>{};
+    for (final account in _accounts) {
+      try {
+        if (await _credentialStore.hasCredential(account.id)) {
+          connected.add(account.id);
+        }
+      } on Object {
+        // Plugin tidak tersedia (mis. test): anggap belum terhubung.
+      }
+    }
+    _connectedAccounts
+      ..clear()
+      ..addAll(connected);
+    notifyListeners();
+  }
+
   LinkedAccount addLinkedAccount({
     required String provider,
     required String label,
+    String? identifier,
+    String? note,
   }) {
     final now = _now();
     final safeProvider = LinkedAccount.providers.contains(provider)
@@ -632,6 +720,8 @@ class AppController extends ChangeNotifier {
       id: id,
       provider: safeProvider,
       label: safeLabel,
+      identifier: _optionalText(identifier),
+      note: _optionalText(note),
       linkedAtUtc: now,
       updatedAtUtc: now,
     );
@@ -641,14 +731,144 @@ class AppController extends ChangeNotifier {
     return account;
   }
 
-  bool removeLinkedAccount(String id) {
+  Future<LinkedAccount?> updateLinkedAccount({
+    required String id,
+    required String provider,
+    required String label,
+    String? identifier,
+    String? note,
+  }) async {
+    final index = _accounts.indexWhere((account) => account.id == id);
+    if (index < 0) return null;
+    final old = _accounts[index];
+    final safeProvider = LinkedAccount.providers.contains(provider)
+        ? provider
+        : 'Manual';
+    final safeLabel = label.trim().isEmpty ? safeProvider : label.trim();
+    final updated = LinkedAccount(
+      id: old.id,
+      provider: safeProvider,
+      label: safeLabel,
+      identifier: _optionalText(identifier),
+      note: _optionalText(note),
+      linkedAtUtc: old.linkedAtUtc,
+      updatedAtUtc: _now(),
+    );
+    if (old.provider != safeProvider) {
+      await _purgeAccountSecrets(id);
+    }
+    _accounts = <LinkedAccount>[..._accounts]..[index] = updated;
+    _persistAccounts();
+    await _persistSyncRecords();
+    notifyListeners();
+    return updated;
+  }
+
+  Future<void> _purgeAccountSecrets(String id) async {
+    _connectedAccounts.remove(id);
+    _syncRecords.remove(id);
+    try {
+      await _credentialStore.delete(id);
+    } on Object {
+      // Pembersihan tetap dianggap selesai secara lokal.
+    }
+  }
+
+  Future<bool> removeLinkedAccount(String id) async {
     final before = _accounts.length;
     _accounts = _accounts.where((account) => account.id != id).toList();
     if (_accounts.length == before) return false;
+    await _purgeAccountSecrets(id);
     _persistAccounts();
+    await _persistSyncRecords();
     notifyListeners();
     return true;
   }
+
+  bool isCredentialConnected(String accountId) =>
+      _connectedAccounts.contains(accountId);
+
+  bool isSyncingAccount(String accountId) =>
+      _syncingAccounts.contains(accountId);
+
+  AccountSyncRecord? syncRecordFor(String accountId) => _syncRecords[accountId];
+
+  /// Hanya status kehadiran key yang diekspos; nilai rahasia tidak pernah
+  /// disimpan di controller.
+  Future<void> saveCredential(String accountId, String apiKey) async {
+    final account = _accounts.where((item) => item.id == accountId).firstOrNull;
+    if (account == null || !account.supportsApiSync) {
+      throw const AccountSyncException(
+        'Provider ini tidak mendukung kredensial API.',
+      );
+    }
+    final secret = apiKey.trim();
+    if (secret.isEmpty) {
+      throw const AccountSyncException('API key kosong.');
+    }
+    await _credentialStore.write(accountId, secret);
+    _connectedAccounts.add(accountId);
+    _syncRecords.remove(accountId);
+    await _persistSyncRecords();
+    notifyListeners();
+  }
+
+  Future<void> disconnectCredential(String accountId) async {
+    await _purgeAccountSecrets(accountId);
+    await _persistSyncRecords();
+    notifyListeners();
+  }
+
+  Future<AccountSyncRecord?> syncAccount(String accountId) async {
+    final account = _accounts.where((item) => item.id == accountId).firstOrNull;
+    if (account == null) return null;
+    if (_syncingAccounts.contains(accountId)) return _syncRecords[accountId];
+    if (!account.supportsApiSync || !_connectedAccounts.contains(accountId)) {
+      throw const AccountSyncException(
+        'API key belum terhubung untuk akun ini.',
+      );
+    }
+    _syncingAccounts.add(accountId);
+    notifyListeners();
+    try {
+      final result = await _syncService.sync(account);
+      _syncRecords[accountId] = result;
+      await _persistSyncRecords();
+      return result;
+    } on AccountSyncException catch (error) {
+      final previous = _syncRecords[accountId];
+      final failed = AccountSyncRecord(
+        provider: account.provider,
+        status: AccountSyncStatus.failed,
+        lastAttemptAtUtc: _now(),
+        lastSuccessAtUtc: previous?.lastSuccessAtUtc,
+        message: error.message,
+        displayName: previous?.displayName,
+        username: previous?.username,
+        profileUrl: previous?.profileUrl,
+        avatarUrl: previous?.avatarUrl,
+        ownedCount: previous?.ownedCount,
+        totalPlaytimeMinutes: previous?.totalPlaytimeMinutes,
+        games: previous?.games ?? const <SyncedGame>[],
+        truncated: previous?.truncated ?? false,
+      );
+      _syncRecords[accountId] = failed;
+      await _persistSyncRecords();
+      return failed;
+    } finally {
+      _syncingAccounts.remove(accountId);
+      notifyListeners();
+    }
+  }
+
+  OwnershipMatch? ownershipFor(CatalogItem item) => matchOwnedCatalogItem(
+    item: item,
+    manualOwnedIds: _owned.keys.toSet(),
+    libraryRecords: _syncRecords.values,
+  );
+
+  Future<List<InstalledGame>> scanInstalledGames() =>
+      _nativeBridge.scanInstalledGames();
 
   // ---------------------------------------------------------------------------
   // Backup & restore
@@ -699,9 +919,17 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  BackupApplyOutcome applyBackup(BackupData incoming, BackupApplyMode mode) {
+  Future<BackupApplyOutcome> applyBackup(
+    BackupData incoming,
+    BackupApplyMode mode,
+  ) async {
     final local = buildBackupData();
     final result = BackupCodec.apply(local, incoming, mode);
+    final previousAccountIds = <String>{
+      ...local.linkedAccounts.map((account) => account.id),
+      ..._connectedAccounts,
+      ..._syncRecords.keys,
+    };
 
     _wishlist
       ..clear()
@@ -720,6 +948,11 @@ class AppController extends ChangeNotifier {
         _sorts[category] = result.sorts[category]!;
         _pages[category] = 0;
       }
+      for (final id in previousAccountIds) {
+        await _purgeAccountSecrets(id);
+      }
+      _syncRecords.clear();
+      _connectedAccounts.clear();
     }
 
     _persistEntries(StorageKeys.wishlist, _wishlist);
@@ -727,6 +960,7 @@ class AppController extends ChangeNotifier {
     _persistEntries(StorageKeys.owned, _owned);
     _persistAccounts();
     _persistPresets();
+    await _persistSyncRecords();
     if (mode == BackupApplyMode.replace) _persistFilters();
     notifyListeners();
 

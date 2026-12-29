@@ -17,6 +17,27 @@ abstract final class Formatters {
     'Des',
   ];
 
+  /// Angka ribuan dengan pemisah titik: `1.234`.
+  static String number(int value) {
+    final negative = value < 0;
+    final digits = value.abs().toString();
+    final buffer = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) buffer.write('.');
+      buffer.write(digits[i]);
+    }
+    return '${negative ? '-' : ''}$buffer';
+  }
+
+  /// Total menit bermain menjadi jam ringkas: `0 jam`, `12,5 jam`.
+  static String playtimeHours(int minutes) {
+    final safeMinutes = minutes < 0 ? 0 : minutes;
+    final hours = safeMinutes / 60;
+    var text = hours.toStringAsFixed(1);
+    if (text.endsWith('.0')) text = text.substring(0, text.length - 2);
+    return '${text.replaceAll('.', ',')} jam';
+  }
+
   /// `Rp1.234.567` (tanpa desimal, tanpa spasi).
   static String rupiah(int amount) {
     final negative = amount < 0;
@@ -144,9 +165,7 @@ abstract final class PromoText {
   /// `Batas: ... WIB`
   /// `Link: URL`
   static String build(CatalogItem item) {
-    final platforms = item.platforms.isEmpty
-        ? '-'
-        : item.platforms.join('/');
+    final platforms = item.platforms.isEmpty ? '-' : item.platforms.join('/');
     return <String>[
       '${item.title} — ${item.store}/$platforms',
       priceLine(item),

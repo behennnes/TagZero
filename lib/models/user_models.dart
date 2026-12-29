@@ -131,7 +131,9 @@ class UserGameEntry {
       title: requireString('title'),
       store: requireString('store'),
       platforms: List<String>.unmodifiable(platforms),
-      promoType: (json['promoType'] is String && (json['promoType'] as String).isNotEmpty)
+      promoType:
+          (json['promoType'] is String &&
+              (json['promoType'] as String).isNotEmpty)
           ? json['promoType'] as String
           : 'Full Game',
       category: category,
@@ -154,6 +156,8 @@ class LinkedAccount {
     required this.label,
     required this.linkedAtUtc,
     required this.updatedAtUtc,
+    this.identifier,
+    this.note,
   });
 
   static const List<String> providers = <String>[
@@ -168,22 +172,36 @@ class LinkedAccount {
   final String id;
   final String provider;
   final String label;
+
+  /// Pengidentifikasi lokal (SteamID64/URL profil/username). Tidak diekspor.
+  final String? identifier;
+
+  /// Catatan singkat lokal. Tidak diekspor.
+  final String? note;
+
   final DateTime linkedAtUtc;
   final DateTime updatedAtUtc;
+
+  bool get supportsApiSync => provider == 'Steam' || provider == 'itch.io';
 
   LinkedAccount copyWith({
     String? provider,
     String? label,
+    String? identifier,
+    String? note,
     DateTime? updatedAtUtc,
   }) => LinkedAccount(
     id: id,
     provider: provider ?? this.provider,
     label: label ?? this.label,
+    identifier: identifier ?? this.identifier,
+    note: note ?? this.note,
     linkedAtUtc: linkedAtUtc,
     updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
   );
 
-  /// Hanya metadata non-rahasia yang ditulis.
+  /// Proyeksi Backup JSON schema v1. Sengaja tidak memuat identifier, catatan,
+  /// atau rahasia apa pun agar format backup tetap kompatibel.
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
     'provider': provider,
@@ -192,7 +210,17 @@ class LinkedAccount {
     'updatedAtUtc': updatedAtUtc.toUtc().toIso8601String(),
   };
 
-  factory LinkedAccount.fromJson(Map<String, dynamic> json) {
+  /// Penyimpanan lokal di perangkat; tetap tanpa API key/token/password.
+  Map<String, dynamic> toLocalJson() => <String, dynamic>{
+    ...toJson(),
+    if (identifier != null && identifier!.isNotEmpty) 'identifier': identifier,
+    if (note != null && note!.isNotEmpty) 'note': note,
+  };
+
+  factory LinkedAccount.fromJson(
+    Map<String, dynamic> json, {
+    bool includeLocalFields = false,
+  }) {
     String requireString(String key) {
       final value = json[key];
       if (value is! String || value.trim().isEmpty) {
@@ -210,10 +238,19 @@ class LinkedAccount {
       return parsed.toUtc();
     }
 
+    String? optionalString(String key) {
+      final value = json[key];
+      if (value is! String) return null;
+      final trimmed = value.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+
     return LinkedAccount(
       id: requireString('id'),
       provider: requireString('provider'),
       label: requireString('label'),
+      identifier: includeLocalFields ? optionalString('identifier') : null,
+      note: includeLocalFields ? optionalString('note') : null,
       linkedAtUtc: requireDate('linkedAtUtc'),
       updatedAtUtc: requireDate('updatedAtUtc'),
     );

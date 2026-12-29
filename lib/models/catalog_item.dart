@@ -33,6 +33,7 @@ class CatalogItem {
     this.ratingPercent,
     this.reviewCount,
     this.imageUrl,
+    this.steamAppId,
     this.source = 'TagZero Seed',
   });
 
@@ -57,6 +58,9 @@ class CatalogItem {
 
   /// Cover art HTTPS dari sumber promo; `null` memakai monogram lokal.
   final String? imageUrl;
+
+  /// ID aplikasi Steam bila sumber menyediakannya; dipakai pencocokan library.
+  final int? steamAppId;
   final String source;
 
   int get effectivePriceIdr => salePriceIdr < 0 ? 0 : salePriceIdr;

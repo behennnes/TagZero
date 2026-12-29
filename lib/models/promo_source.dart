@@ -56,6 +56,7 @@ class SourcePromo {
     this.reviewCount,
     this.imageUrl,
     this.metacriticScore,
+    this.steamAppId,
   });
 
   final String id;
@@ -74,6 +75,7 @@ class SourcePromo {
   final int? reviewCount;
   final String? imageUrl;
   final int? metacriticScore;
+  final int? steamAppId;
   final PromoSource source;
 
   CatalogItem toCatalogItem({required double usdToIdr}) {
@@ -99,6 +101,7 @@ class SourcePromo {
       ratingPercent: ratingPercent,
       reviewCount: reviewCount,
       imageUrl: imageUrl,
+      steamAppId: steamAppId,
       source: source.label,
     );
   }
@@ -120,6 +123,7 @@ class SourcePromo {
     'reviewCount': reviewCount,
     'imageUrl': imageUrl,
     'metacriticScore': metacriticScore,
+    'steamAppId': steamAppId,
     'source': source.id,
   };
 
@@ -214,7 +218,11 @@ class SourcePromo {
       reviewCount: reviews == null || reviews < 0 ? null : reviews,
       imageUrl: image != null && image.startsWith('https://') ? image : null,
       metacriticScore: metacritic,
+      steamAppId: _positiveInt(integer('steamAppId')),
       source: source,
     );
   }
+
+  static int? _positiveInt(int? value) =>
+      value == null || value <= 0 ? null : value;
 }

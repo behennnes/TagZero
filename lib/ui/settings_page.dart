@@ -42,7 +42,11 @@ class SettingsPage extends StatelessWidget {
       return;
     } on Object {
       if (!context.mounted) return;
-      showAppSnackBar(context, 'Berkas backup tidak dapat dibaca.', error: true);
+      showAppSnackBar(
+        context,
+        'Berkas backup tidak dapat dibaca.',
+        error: true,
+      );
       return;
     }
     if (incoming == null || !context.mounted) return;
@@ -53,7 +57,8 @@ class SettingsPage extends StatelessWidget {
     );
     if (mode == null || !context.mounted) return;
 
-    final outcome = controller.applyBackup(incoming, mode);
+    final outcome = await controller.applyBackup(incoming, mode);
+    if (!context.mounted) return;
     final summary =
         '${outcome.wishlistCount} wishlist, ${outcome.cartCount} keranjang, '
         '${outcome.ownedCount} koleksi, ${outcome.accountCount} akun, '
@@ -112,10 +117,7 @@ class SettingsPage extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 8,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
                 decoration: BoxDecoration(
                   color: palette.background,
                   borderRadius: BorderRadius.circular(6),
@@ -408,14 +410,14 @@ class _ImportPreviewDialog extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Text(
           'Periksa ringkasan isi berkas sebelum data lokal diubah.',
           style: textTheme.bodySmall,
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: palette.background,
             borderRadius: BorderRadius.circular(6),
@@ -425,7 +427,10 @@ class _ImportPreviewDialog extends StatelessWidget {
             children: <Widget>[
               _ImportRow(label: 'Wishlist', value: '${data.wishlist.length}'),
               _ImportRow(label: 'Keranjang', value: '${data.cart.length}'),
-              _ImportRow(label: 'Koleksi (owned)', value: '${data.owned.length}'),
+              _ImportRow(
+                label: 'Koleksi (owned)',
+                value: '${data.owned.length}',
+              ),
               _ImportRow(
                 label: 'Akun tertaut',
                 value: '${data.linkedAccounts.length}',
@@ -448,7 +453,7 @@ class _ImportPreviewDialog extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         Text(
           'Gabungkan (Merge): data lokal dipertahankan dan digabung dengan '
           'backup. Untuk game dengan itemId sama, entri dengan updatedAtUtc '
@@ -456,16 +461,18 @@ class _ImportPreviewDialog extends StatelessWidget {
           'memakai milik lokal. Filter dan urutan lokal tidak berubah.',
           style: textTheme.bodySmall?.copyWith(fontSize: 11.5),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Text(
           'Timpa Semua (Replace): seluruh wishlist, keranjang, koleksi, akun '
-          'tertaut, preset, filter, dan urutan diganti dengan isi backup.',
+          'tertaut, preset, filter, dan urutan diganti dengan isi backup. '
+          'Seluruh API key tersimpan dan cache sinkronisasi akun di perangkat '
+          'ini juga akan ikut dibersihkan.',
           style: textTheme.bodySmall?.copyWith(
             fontSize: 11.5,
             color: palette.accentDanger,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
         AppButton(
           key: const Key('import-merge'),
           label: 'Gabungkan (Merge)',
@@ -474,7 +481,7 @@ class _ImportPreviewDialog extends StatelessWidget {
           expand: true,
           onPressed: () => Navigator.of(context).pop(BackupApplyMode.merge),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         AppButton(
           key: const Key('import-replace'),
           label: 'Timpa Semua (Replace)',
@@ -483,7 +490,7 @@ class _ImportPreviewDialog extends StatelessWidget {
           expand: true,
           onPressed: () => Navigator.of(context).pop(BackupApplyMode.replace),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         AppButton(
           key: const Key('import-cancel'),
           label: 'Batal',
@@ -514,8 +521,8 @@ class _ImportRow extends StatelessWidget {
     final palette = context.palette;
     final textTheme = Theme.of(context).textTheme;
     return Container(
-      padding: EdgeInsets.only(bottom: isLast ? 0 : 7),
-      margin: EdgeInsets.only(bottom: isLast ? 0 : 7),
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 5),
+      margin: EdgeInsets.only(bottom: isLast ? 0 : 5),
       decoration: BoxDecoration(
         border: isLast
             ? null

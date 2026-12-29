@@ -177,6 +177,10 @@ List<SourcePromo> parseCheapSharkDeals(
         : steamRaw.clamp(0, 100);
     final reviewsRaw = parseFlexibleInt(map['steamRatingCount']);
     final reviews = reviewsRaw == null || reviewsRaw < 0 ? null : reviewsRaw;
+    final steamAppRaw = parseFlexibleInt(map['steamAppID']);
+    final steamAppId = steamAppRaw == null || steamAppRaw <= 0
+        ? null
+        : steamAppRaw;
 
     final promo = SourcePromo(
       id: id,
@@ -195,6 +199,7 @@ List<SourcePromo> parseCheapSharkDeals(
       ratingPercent: rating,
       reviewCount: reviews,
       metacriticScore: metacritic,
+      steamAppId: steamAppId,
       source: PromoSource.cheapShark,
     );
     if (byGame.containsKey(id)) {

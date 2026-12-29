@@ -72,7 +72,9 @@ android {
 
     defaultConfig {
         applicationId = "com.tagzero.app"
-        minSdk = flutter.minSdkVersion
+        // flutter_secure_storage v11 memakai cipher modern (RSA OAEP + AES-GCM)
+        // dan mensyaratkan API 23+; plugin 11.2.0 sendiri menetapkan minimum 24.
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
