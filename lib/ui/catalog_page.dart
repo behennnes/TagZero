@@ -160,16 +160,20 @@ class _CatalogPageState extends State<CatalogPage> {
                     children: <Widget>[
                       const BrandMark(size: 28),
                       const SizedBox(width: 10),
-                      Text(
-                        'TagZero',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.2,
-                            ),
+                      Expanded(
+                        child: Text(
+                          'TagZero',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
+                              ),
+                        ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       AppButton(
                         key: const Key('cart-button'),
                         label: controller.cart.isEmpty
@@ -244,7 +248,7 @@ class _CatalogPageState extends State<CatalogPage> {
                       child: AppButton(
                         key: const Key('save-filter-button'),
                         label: 'Simpan Filter',
-                        icon: Icons.bookmark_add_outlined,
+                        icon: Icons.save_outlined,
                         compact: true,
                         onPressed: () =>
                             _showSavePresetDialog(context, controller),

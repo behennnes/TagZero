@@ -410,6 +410,8 @@ void showAppSnackBar(
   BuildContext context,
   String message, {
   bool error = false,
+  String? actionLabel,
+  VoidCallback? onAction,
 }) {
   final palette = context.palette;
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -438,6 +440,13 @@ void showAppSnackBar(
             color: error ? palette.accentDanger : palette.textPrimary,
           ),
         ),
+        action: actionLabel != null && onAction != null
+            ? SnackBarAction(
+                label: actionLabel,
+                textColor: palette.action,
+                onPressed: onAction,
+              )
+            : null,
       ),
     );
 }
@@ -491,15 +500,10 @@ Future<T?> showAppBottomSheet<T>({
           decoration: BoxDecoration(
             color: palette.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-            border: Border(
-              top: BorderSide(color: palette.border, width: 1),
-            ),
+            border: Border(top: BorderSide(color: palette.border, width: 1)),
           ),
           clipBehavior: Clip.antiAlias,
-          child: SafeArea(
-            top: false,
-            child: builder(sheetContext),
-          ),
+          child: SafeArea(top: false, child: builder(sheetContext)),
         ),
       );
     },

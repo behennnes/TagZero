@@ -107,7 +107,7 @@ class _CollectionSheetState extends State<_CollectionSheet> {
                         : 'collection-empty-owned',
                   ),
                   icon: _tab == CollectionTab.wishlist
-                      ? Icons.bookmark_border_rounded
+                      ? Icons.favorite_border_rounded
                       : Icons.library_books_outlined,
                   title: emptyTitle,
                   message: emptyMessage,

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../models/bookmark.dart';
 import '../models/catalog_item.dart';
 import '../models/filter_preset.dart';
 import '../models/filter_state.dart';
@@ -27,6 +28,7 @@ class BackupData {
     required List<UserGameEntry> wishlist,
     required List<UserGameEntry> cart,
     required List<UserGameEntry> owned,
+    List<BookmarkEntry> bookmarks = const <BookmarkEntry>[],
     required List<LinkedAccount> linkedAccounts,
     required Map<PromoCategory, FilterState> filters,
     required Map<PromoCategory, SortOption> sorts,
@@ -34,21 +36,20 @@ class BackupData {
   }) : wishlist = List<UserGameEntry>.unmodifiable(wishlist),
        cart = List<UserGameEntry>.unmodifiable(cart),
        owned = List<UserGameEntry>.unmodifiable(owned),
+       bookmarks = List<BookmarkEntry>.unmodifiable(bookmarks),
        linkedAccounts = List<LinkedAccount>.unmodifiable(linkedAccounts),
-       filters = Map<PromoCategory, FilterState>.unmodifiable(<
-         PromoCategory,
-         FilterState
-       >{
-         for (final category in PromoCategory.values)
-           category: filters[category] ?? FilterState.empty(),
-       }),
-       sorts = Map<PromoCategory, SortOption>.unmodifiable(<
-         PromoCategory,
-         SortOption
-       >{
-         for (final category in PromoCategory.values)
-           category: sorts[category] ?? SortOption.defaultFor(category),
-       }),
+       filters = Map<PromoCategory, FilterState>.unmodifiable(
+         <PromoCategory, FilterState>{
+           for (final category in PromoCategory.values)
+             category: filters[category] ?? FilterState.empty(),
+         },
+       ),
+       sorts = Map<PromoCategory, SortOption>.unmodifiable(
+         <PromoCategory, SortOption>{
+           for (final category in PromoCategory.values)
+             category: sorts[category] ?? SortOption.defaultFor(category),
+         },
+       ),
        presets = List<FilterPreset>.unmodifiable(presets);
 
   final DateTime exportedAtUtc;
@@ -56,12 +57,14 @@ class BackupData {
   final List<UserGameEntry> wishlist;
   final List<UserGameEntry> cart;
   final List<UserGameEntry> owned;
+  final List<BookmarkEntry> bookmarks;
   final List<LinkedAccount> linkedAccounts;
   final Map<PromoCategory, FilterState> filters;
   final Map<PromoCategory, SortOption> sorts;
   final List<FilterPreset> presets;
 
   int get totalEntries => wishlist.length + cart.length + owned.length;
+  int get totalBookmarks => bookmarks.length;
   int get totalPresets => presets.length;
   int get totalAccounts => linkedAccounts.length;
 }
@@ -71,6 +74,21 @@ abstract final class BackupCodec {
   static const int maxBytes = 2 * 1024 * 1024;
   static const String fileExtension = '.json';
   static const List<String> topLevelKeys = <String>[
+    'schemaVersion',
+    'exportedAtUtc',
+    'appVersion',
+    'wishlist',
+    'cart',
+    'owned',
+    'bookmarks',
+    'linkedAccounts',
+    'filterState',
+    'savedPresets',
+  ];
+
+  /// Field yang wajib ada. `bookmarks` sengaja tidak termasuk agar berkas
+  /// schema v1 lama tetap dapat dipulihkan sebagai daftar kosong.
+  static const List<String> requiredTopLevelKeys = <String>[
     'schemaVersion',
     'exportedAtUtc',
     'appVersion',
@@ -90,6 +108,7 @@ abstract final class BackupCodec {
       'wishlist': data.wishlist.map((entry) => entry.toJson()).toList(),
       'cart': data.cart.map((entry) => entry.toJson()).toList(),
       'owned': data.owned.map((entry) => entry.toJson()).toList(),
+      'bookmarks': data.bookmarks.map((entry) => entry.toJson()).toList(),
       'linkedAccounts': data.linkedAccounts
           .map((account) => account.toJson())
           .toList(),
@@ -150,7 +169,7 @@ abstract final class BackupCodec {
   }
 
   static BackupData decode(Map<String, dynamic> json) {
-    for (final key in topLevelKeys) {
+    for (final key in requiredTopLevelKeys) {
       if (!json.containsKey(key)) {
         throw BackupException('Backup tidak memiliki field wajib "$key".');
       }
@@ -166,7 +185,9 @@ abstract final class BackupCodec {
         ? DateTime.tryParse(exportedRaw)
         : null;
     if (exportedAt == null) {
-      throw const BackupException('Field "exportedAtUtc" bukan tanggal ISO-8601.');
+      throw const BackupException(
+        'Field "exportedAtUtc" bukan tanggal ISO-8601.',
+      );
     }
     final appVersion = json['appVersion'];
     if (appVersion is! String || appVersion.trim().isEmpty) {
@@ -200,13 +221,32 @@ abstract final class BackupCodec {
       return result;
     }
 
+    List<BookmarkEntry> readBookmarks() {
+      if (!json.containsKey('bookmarks')) {
+        return const <BookmarkEntry>[];
+      }
+      final result = <BookmarkEntry>[];
+      for (final map in readObjectList('bookmarks')) {
+        try {
+          result.add(BookmarkEntry.fromJson(map));
+        } on FormatException catch (error) {
+          throw BackupException(
+            'Data "bookmarks" tidak valid: ${error.message}',
+          );
+        }
+      }
+      return result;
+    }
+
     List<LinkedAccount> readAccounts() {
       final result = <LinkedAccount>[];
       for (final map in readObjectList('linkedAccounts')) {
         try {
           result.add(LinkedAccount.fromJson(map));
         } on FormatException catch (error) {
-          throw BackupException('Data akun tertaut tidak valid: ${error.message}');
+          throw BackupException(
+            'Data akun tertaut tidak valid: ${error.message}',
+          );
         }
       }
       return result;
@@ -258,6 +298,7 @@ abstract final class BackupCodec {
       wishlist: readEntries('wishlist'),
       cart: readEntries('cart'),
       owned: readEntries('owned'),
+      bookmarks: readBookmarks(),
       linkedAccounts: readAccounts(),
       filters: filters,
       sorts: sorts,
@@ -294,6 +335,7 @@ abstract final class BackupCodec {
       wishlist: _mergeEntries(local.wishlist, incoming.wishlist),
       cart: _mergeEntries(local.cart, incoming.cart),
       owned: _mergeEntries(local.owned, incoming.owned),
+      bookmarks: _mergeBookmarks(local.bookmarks, incoming.bookmarks),
       linkedAccounts: _mergeAccounts(
         local.linkedAccounts,
         incoming.linkedAccounts,
@@ -321,6 +363,31 @@ abstract final class BackupCodec {
       }
       final existing = result[existingIndex];
       if (entry.updatedAtUtc.toUtc().isAfter(existing.updatedAtUtc.toUtc())) {
+        result[existingIndex] = entry;
+      }
+    }
+    return result;
+  }
+
+  static List<BookmarkEntry> _mergeBookmarks(
+    List<BookmarkEntry> local,
+    List<BookmarkEntry> incoming,
+  ) {
+    final result = List<BookmarkEntry>.of(local);
+    final indexById = <String, int>{
+      for (var i = 0; i < result.length; i++) result[i].item.id: i,
+    };
+    for (final entry in incoming) {
+      final existingIndex = indexById[entry.item.id];
+      if (existingIndex == null) {
+        indexById[entry.item.id] = result.length;
+        result.add(entry);
+        continue;
+      }
+      final existing = result[existingIndex];
+      if (entry.bookmarkedAtUtc.toUtc().isAfter(
+        existing.bookmarkedAtUtc.toUtc(),
+      )) {
         result[existingIndex] = entry;
       }
     }

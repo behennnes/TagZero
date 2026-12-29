@@ -8,6 +8,7 @@ import '../services/native_bridge.dart';
 import '../state/app_controller.dart';
 import '../state/app_scope.dart';
 import 'widgets/common.dart';
+import 'widgets/installed_games_section.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -61,8 +62,8 @@ class SettingsPage extends StatelessWidget {
     if (!context.mounted) return;
     final summary =
         '${outcome.wishlistCount} wishlist, ${outcome.cartCount} keranjang, '
-        '${outcome.ownedCount} koleksi, ${outcome.accountCount} akun, '
-        '${outcome.presetCount} preset';
+        '${outcome.ownedCount} koleksi, ${outcome.bookmarkCount} bookmark, '
+        '${outcome.accountCount} akun, ${outcome.presetCount} preset';
     showAppSnackBar(
       context,
       mode == BackupApplyMode.merge
@@ -110,9 +111,9 @@ class SettingsPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                'Ekspor wishlist, keranjang, koleksi, akun tertaut (metadata), '
-                'filter, dan preset ke JSON schema v1. Kunci API, token, dan '
-                'password tidak pernah diekspor.',
+                'Ekspor wishlist, keranjang, koleksi, bookmark, akun tertaut '
+                '(metadata), filter, dan preset ke JSON schema v1. Kunci API, '
+                'token, dan password tidak pernah diekspor.',
                 style: textTheme.bodySmall,
               ),
               const SizedBox(height: 10),
@@ -164,6 +165,10 @@ class SettingsPage extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 22),
+
+        // Scan game Android.
+        const InstalledGamesSection(),
         const SizedBox(height: 22),
 
         // Tampilan.
@@ -431,6 +436,7 @@ class _ImportPreviewDialog extends StatelessWidget {
                 label: 'Koleksi (owned)',
                 value: '${data.owned.length}',
               ),
+              _ImportRow(label: 'Bookmark', value: '${data.bookmarks.length}'),
               _ImportRow(
                 label: 'Akun tertaut',
                 value: '${data.linkedAccounts.length}',
@@ -463,8 +469,9 @@ class _ImportPreviewDialog extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          'Timpa Semua (Replace): seluruh wishlist, keranjang, koleksi, akun '
-          'tertaut, preset, filter, dan urutan diganti dengan isi backup. '
+          'Timpa Semua (Replace): seluruh wishlist, keranjang, koleksi, '
+          'bookmark, akun tertaut, preset, filter, dan urutan diganti dengan '
+          'isi backup. '
           'Seluruh API key tersimpan dan cache sinkronisasi akun di perangkat '
           'ini juga akan ikut dibersihkan.',
           style: textTheme.bodySmall?.copyWith(

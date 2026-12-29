@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/design/app_palette.dart';
 import '../../core/design/app_theme.dart';
 import '../../core/formatters.dart';
+import '../../models/bookmark.dart';
 import '../../models/catalog_item.dart';
 import '../../services/ownership_matcher.dart';
 import '../../state/app_scope.dart';
@@ -171,9 +172,20 @@ class _ThumbnailBadge extends StatelessWidget {
 
 /// Kartu promo datar radius 10 border 1px.
 class PromoCard extends StatelessWidget {
-  const PromoCard({super.key, required this.item});
+  const PromoCard({
+    super.key,
+    required this.item,
+    this.showPlatformBadge = false,
+    this.onRemoveBookmark,
+  });
 
   final CatalogItem item;
+
+  /// Menampilkan badge platform di kartu tab Bookmark saat filter Semua aktif.
+  final bool showPlatformBadge;
+
+  /// Bila diisi, kartu menampilkan aksi hapus cepat satu tap (tab Bookmark).
+  final VoidCallback? onRemoveBookmark;
 
   @override
   Widget build(BuildContext context) {
@@ -181,10 +193,13 @@ class PromoCard extends StatelessWidget {
     final palette = context.palette;
     final textTheme = Theme.of(context).textTheme;
     final wished = controller.isInWishlist(item.id);
+    final bookmarked = controller.isBookmarked(item.id);
     final inCart = controller.isInCart(item.id);
     final ownership = controller.ownershipFor(item);
     final endsAt = item.endsAtUtc;
     final urgent = Formatters.isUrgent(endsAt, DateTime.now().toUtc());
+    final platformLabel =
+        BookmarkPlatform.fromStore(item.store)?.label ?? item.store;
 
     return Container(
       decoration: BoxDecoration(
@@ -210,6 +225,33 @@ class PromoCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
+                    if (showPlatformBadge) ...<Widget>[
+                      Container(
+                        key: Key('bookmark-platform-badge-${item.id}'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.surfaceElevated,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: palette.border, width: 1),
+                        ),
+                        child: Text(
+                          platformLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTheme.uiFont,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                            height: 1.1,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
@@ -381,8 +423,8 @@ class PromoCard extends StatelessWidget {
                               ? 'Hapus dari wishlist'
                               : 'Simpan ke wishlist',
                           icon: wished
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_border_rounded,
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
                           active: wished,
                           onTap: () {
                             final added = controller.toggleWishlist(item);
@@ -430,6 +472,36 @@ class PromoCard extends StatelessWidget {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    if (onRemoveBookmark != null)
+                      AppButton(
+                        key: Key('card-remove-bookmark-${item.id}'),
+                        label: 'Hapus Bookmark',
+                        icon: Icons.bookmark_remove_outlined,
+                        variant: AppButtonVariant.danger,
+                        expand: true,
+                        onPressed: onRemoveBookmark,
+                      )
+                    else
+                      AppButton(
+                        key: Key('card-bookmark-${item.id}'),
+                        label: bookmarked
+                            ? 'Hapus Bookmark'
+                            : 'Simpan Bookmark',
+                        icon: bookmarked
+                            ? Icons.bookmark_remove_outlined
+                            : Icons.bookmark_add_outlined,
+                        expand: true,
+                        onPressed: () {
+                          final added = controller.toggleBookmark(item);
+                          showAppSnackBar(
+                            context,
+                            added
+                                ? 'Ditambahkan ke Bookmark.'
+                                : 'Dihapus dari Bookmark.',
+                          );
+                        },
+                      ),
                   ],
                 ),
               ),
@@ -503,6 +575,7 @@ class PromoDetailSheet extends StatelessWidget {
     final palette = context.palette;
     final textTheme = Theme.of(context).textTheme;
     final wished = controller.isInWishlist(item.id);
+    final bookmarked = controller.isBookmarked(item.id);
     final inCart = controller.isInCart(item.id);
     final ownership = controller.ownershipFor(item);
     final endsAt = item.endsAtUtc;
@@ -632,15 +705,33 @@ class PromoDetailSheet extends StatelessWidget {
                     onPressed: () => openPromo(context, item),
                   ),
                   const SizedBox(height: 8),
+                  AppButton(
+                    key: const Key('detail-bookmark'),
+                    label: bookmarked ? 'Hapus Bookmark' : 'Simpan Bookmark',
+                    icon: bookmarked
+                        ? Icons.bookmark_remove_outlined
+                        : Icons.bookmark_add_outlined,
+                    expand: true,
+                    onPressed: () {
+                      final added = controller.toggleBookmark(item);
+                      showAppSnackBar(
+                        context,
+                        added
+                            ? 'Ditambahkan ke Bookmark.'
+                            : 'Dihapus dari Bookmark.',
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 8),
                   Row(
                     children: <Widget>[
                       Expanded(
                         child: AppButton(
                           key: const Key('detail-wishlist'),
-                          label: wished ? 'Wishlist ✓' : 'Wishlist',
+                          label: wished ? 'Di Wishlist' : 'Wishlist',
                           icon: wished
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_border_rounded,
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
                           variant: wished
                               ? AppButtonVariant.primary
                               : AppButtonVariant.secondary,

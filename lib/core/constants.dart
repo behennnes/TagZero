@@ -55,6 +55,7 @@ abstract final class StorageKeys {
   static const String wishlist = '${prefix}wishlist';
   static const String cart = '${prefix}cart';
   static const String owned = '${prefix}owned';
+  static const String bookmarks = '${prefix}bookmarks';
   static const String linkedAccounts = '${prefix}linked_accounts';
 
   /// Snapshot katalog live; terpisah dari Backup JSON schema v1.

@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/design/app_palette.dart';
 import '../core/design/app_theme.dart';
+import '../models/app_tab.dart';
 import '../state/app_scope.dart';
 import 'account_page.dart';
+import 'bookmark_page.dart';
 import 'catalog_page.dart';
 import 'settings_page.dart';
 
-/// Kerangka utama dengan tiga tab bawah: Katalog, Akun, Pengaturan.
+/// Kerangka utama dengan empat tab bawah: Promo, Bookmark, Akun, Pengaturan.
 class AppShell extends StatelessWidget {
   const AppShell({super.key});
 
@@ -23,13 +25,14 @@ class AppShell extends StatelessWidget {
           index: controller.tabIndex,
           children: const <Widget>[
             CatalogPage(),
+            BookmarkPage(),
             AccountPage(),
             SettingsPage(),
           ],
         ),
       ),
       bottomNavigationBar: _BottomNav(
-        index: controller.tabIndex,
+        selected: controller.currentTab,
         onChanged: controller.setTab,
       ),
     );
@@ -37,27 +40,51 @@ class AppShell extends StatelessWidget {
 }
 
 class _BottomNav extends StatelessWidget {
-  const _BottomNav({required this.index, required this.onChanged});
+  const _BottomNav({required this.selected, required this.onChanged});
 
-  final int index;
-  final ValueChanged<int> onChanged;
+  final AppTab selected;
+  final ValueChanged<AppTab> onChanged;
 
-  static const List<({IconData active, IconData idle, String label})> _items =
-      <({IconData active, IconData idle, String label})>[
+  static const List<
+    ({AppTab tab, IconData active, IconData idle, String label, String keyName})
+  >
+  _items =
+      <
+        ({
+          AppTab tab,
+          IconData active,
+          IconData idle,
+          String label,
+          String keyName,
+        })
+      >[
         (
-          active: Icons.grid_view_rounded,
-          idle: Icons.grid_view_outlined,
-          label: 'Katalog',
+          tab: AppTab.promo,
+          active: Icons.local_offer_rounded,
+          idle: Icons.local_offer_outlined,
+          label: 'Promo',
+          keyName: 'promo',
         ),
         (
+          tab: AppTab.bookmark,
+          active: Icons.bookmark_rounded,
+          idle: Icons.bookmark_border_rounded,
+          label: 'Bookmark',
+          keyName: 'bookmark',
+        ),
+        (
+          tab: AppTab.account,
           active: Icons.person_rounded,
           idle: Icons.person_outline_rounded,
           label: 'Akun',
+          keyName: 'akun',
         ),
         (
+          tab: AppTab.settings,
           active: Icons.settings_rounded,
           idle: Icons.settings_outlined,
           label: 'Pengaturan',
+          keyName: 'pengaturan',
         ),
       ];
 
@@ -78,10 +105,10 @@ class _BottomNav extends StatelessWidget {
               for (var i = 0; i < _items.length; i++)
                 Expanded(
                   child: _NavItem(
-                    key: Key('nav-${_items[i].label.toLowerCase()}'),
+                    key: Key('nav-${_items[i].keyName}'),
                     item: _items[i],
-                    selected: index == i,
-                    onTap: () => onChanged(i),
+                    selected: selected == _items[i].tab,
+                    onTap: () => onChanged(_items[i].tab),
                   ),
                 ),
             ],
@@ -100,7 +127,14 @@ class _NavItem extends StatelessWidget {
     required this.onTap,
   });
 
-  final ({IconData active, IconData idle, String label}) item;
+  final ({
+    AppTab tab,
+    IconData active,
+    IconData idle,
+    String label,
+    String keyName,
+  })
+  item;
   final bool selected;
   final VoidCallback onTap;
 
@@ -131,14 +165,22 @@ class _NavItem extends StatelessWidget {
                 color: foreground,
               ),
               const SizedBox(height: 3),
-              Text(
-                item.label,
-                style: TextStyle(
-                  fontFamily: AppTheme.uiFont,
-                  fontSize: 11.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: foreground,
-                  height: 1.1,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontFamily: AppTheme.uiFont,
+                      fontSize: 11.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: foreground,
+                      height: 1.1,
+                    ),
+                  ),
                 ),
               ),
             ],

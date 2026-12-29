@@ -120,83 +120,88 @@ void main() {
   });
 
   group('Navigasi, segmented, preset, dan halaman', () {
-    testWidgets('tiga tab bawah, segmented Gratis|Diskon, preset bawaan bekerja', (
-      tester,
-    ) async {
-      final controller = await newController();
-      await pumpApp(tester, controller);
+    testWidgets(
+      'empat tab bawah, segmented Gratis|Diskon, preset bawaan bekerja',
+      (tester) async {
+        final controller = await newController();
+        await pumpApp(tester, controller);
 
-      // Tiga tab bawah.
-      expect(find.byKey(const Key('nav-katalog')), findsOneWidget);
-      expect(find.byKey(const Key('nav-akun')), findsOneWidget);
-      expect(find.byKey(const Key('nav-pengaturan')), findsOneWidget);
+        // Empat tab bawah: Promo | Bookmark | Akun | Pengaturan.
+        expect(find.byKey(const Key('nav-promo')), findsOneWidget);
+        expect(find.byKey(const Key('nav-bookmark')), findsOneWidget);
+        expect(find.byKey(const Key('nav-akun')), findsOneWidget);
+        expect(find.byKey(const Key('nav-pengaturan')), findsOneWidget);
+        expect(find.byKey(const Key('nav-katalog')), findsNothing);
+        expect(find.text('Promo'), findsOneWidget);
+        expect(find.text('Bookmark'), findsOneWidget);
 
-      // Katalog default: tab Gratis, 18 item, halaman pertama berisi 15.
-      expect(find.byKey(const Key('segment-free')), findsOneWidget);
-      expect(find.byKey(const Key('segment-sale')), findsOneWidget);
-      expect(find.text('18 promo'), findsOneWidget);
-      expect(find.byKey(const Key('promo-card-free-07')), findsOneWidget);
-      expect(find.text('Tanpa rating'), findsNothing);
-      expect(find.text('Epic Games Store · PC'), findsWidgets);
-      expect(controller.pagedItems, hasLength(15));
-      expect(controller.totalPages, 2);
-      expect(controller.category, PromoCategory.free);
+        // Katalog default: tab Gratis, 18 item, halaman pertama berisi 15.
+        expect(find.byKey(const Key('segment-free')), findsOneWidget);
+        expect(find.byKey(const Key('segment-sale')), findsOneWidget);
+        expect(find.text('18 promo'), findsOneWidget);
+        expect(find.byKey(const Key('promo-card-free-07')), findsOneWidget);
+        expect(find.text('Tanpa rating'), findsNothing);
+        expect(find.textContaining(' · PC'), findsWidgets);
+        expect(controller.pagedItems, hasLength(15));
+        expect(controller.totalPages, 2);
+        expect(controller.category, PromoCategory.free);
 
-      // Segmented Diskon.
-      await tester.tap(find.byKey(const Key('segment-sale')));
-      await tester.pumpAndSettle();
-      expect(controller.category, PromoCategory.sale);
-      expect(find.text('18 promo'), findsOneWidget);
-      expect(find.text('Diskon tertinggi'), findsOneWidget);
-      expect(find.byKey(const Key('promo-card-sale-07')), findsOneWidget);
+        // Segmented Diskon.
+        await tester.tap(find.byKey(const Key('segment-sale')));
+        await tester.pumpAndSettle();
+        expect(controller.category, PromoCategory.sale);
+        expect(find.text('18 promo'), findsOneWidget);
+        expect(find.text('Diskon tertinggi'), findsOneWidget);
+        expect(find.byKey(const Key('promo-card-sale-07')), findsOneWidget);
 
-      // Preset "PC Gratis Resmi": pindah ke Gratis + filter PC + Full Game.
-      await tester.ensureVisible(
-        find.byKey(const Key('preset-${FilterPreset.builtinPcFreeId}')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const Key('preset-${FilterPreset.builtinPcFreeId}')),
-      );
-      await tester.pumpAndSettle();
-      expect(controller.category, PromoCategory.free);
-      expect(controller.currentFilter.platforms, <String>{'PC'});
-      expect(controller.currentFilter.promoTypes, <String>{'Full Game'});
-      expect(controller.currentSort, SortOption.newest);
-      expect(find.text('10 promo'), findsOneWidget);
-      expect(find.byKey(const Key('promo-card-free-07')), findsOneWidget);
-      expect(find.byKey(const Key('save-filter-button')), findsOneWidget);
+        // Preset "PC Gratis Resmi": pindah ke Gratis + filter PC + Full Game.
+        await tester.ensureVisible(
+          find.byKey(const Key('preset-${FilterPreset.builtinPcFreeId}')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('preset-${FilterPreset.builtinPcFreeId}')),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.category, PromoCategory.free);
+        expect(controller.currentFilter.platforms, <String>{'PC'});
+        expect(controller.currentFilter.promoTypes, <String>{'Full Game'});
+        expect(controller.currentSort, SortOption.newest);
+        expect(find.text('10 promo'), findsOneWidget);
+        expect(find.byKey(const Key('promo-card-free-07')), findsOneWidget);
+        expect(find.byKey(const Key('save-filter-button')), findsOneWidget);
 
-      // Preset "Diskon ≥ 75% Rating Bagus": pindah ke Diskon + 7 hasil.
-      final secondPreset = find.byKey(
-        const Key('preset-${FilterPreset.builtinSaleRatingId}'),
-      );
-      await tester.ensureVisible(secondPreset);
-      await tester.pumpAndSettle();
-      await tester.tap(secondPreset);
-      await tester.pumpAndSettle();
-      expect(controller.category, PromoCategory.sale);
-      expect(controller.currentSort, SortOption.discountDesc);
-      expect(tester.widget<AppChip>(secondPreset).selected, isTrue);
-      expect(find.text('7 promo'), findsOneWidget);
-      expect(find.byKey(const Key('promo-card-sale-18')), findsOneWidget);
+        // Preset "Diskon ≥ 75% Rating Bagus": pindah ke Diskon + 7 hasil.
+        final secondPreset = find.byKey(
+          const Key('preset-${FilterPreset.builtinSaleRatingId}'),
+        );
+        await tester.ensureVisible(secondPreset);
+        await tester.pumpAndSettle();
+        await tester.tap(secondPreset);
+        await tester.pumpAndSettle();
+        expect(controller.category, PromoCategory.sale);
+        expect(controller.currentSort, SortOption.discountDesc);
+        expect(tester.widget<AppChip>(secondPreset).selected, isTrue);
+        expect(find.text('7 promo'), findsOneWidget);
+        expect(find.byKey(const Key('promo-card-sale-18')), findsOneWidget);
 
-      // Tab Akun dan Pengaturan.
-      await tester.tap(find.byKey(const Key('nav-akun')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('stat-wishlist')), findsOneWidget);
-      expect(find.text('Belum ada akun tertaut'), findsOneWidget);
+        // Tab Akun dan Pengaturan.
+        await tester.tap(find.byKey(const Key('nav-akun')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('stat-wishlist')), findsOneWidget);
+        expect(find.text('Belum ada akun tertaut'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('nav-pengaturan')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('export-backup-button')), findsOneWidget);
-      expect(find.byKey(const Key('import-backup-button')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('nav-pengaturan')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('export-backup-button')), findsOneWidget);
+        expect(find.byKey(const Key('import-backup-button')), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('nav-katalog')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('catalog-scroll')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+        await tester.tap(find.byKey(const Key('nav-promo')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('catalog-scroll')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('pagination 15 per halaman: next lalu prev', (tester) async {
       final controller = await newController();
@@ -244,85 +249,86 @@ void main() {
   });
 
   group('Filter, preset, dan empty state', () {
-    testWidgets('Simpan Filter muncul saat filter aktif, reset semua, hapus preset bertahan', (
-      tester,
-    ) async {
-      final prefs = await SharedPreferences.getInstance();
-      final controller = await newController(prefs: prefs);
-      await pumpApp(tester, controller);
+    testWidgets(
+      'Simpan Filter muncul saat filter aktif, reset semua, hapus preset bertahan',
+      (tester) async {
+        final prefs = await SharedPreferences.getInstance();
+        final controller = await newController(prefs: prefs);
+        await pumpApp(tester, controller);
 
-      expect(find.byKey(const Key('save-filter-button')), findsNothing);
+        expect(find.byKey(const Key('save-filter-button')), findsNothing);
 
-      await tester.tap(find.byKey(const Key('segment-sale')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('platform-chip-PC')));
-      await tester.pumpAndSettle();
-      expect(controller.currentFilter.platforms, <String>{'PC'});
-      expect(find.byKey(const Key('save-filter-button')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('segment-sale')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('platform-chip-PC')));
+        await tester.pumpAndSettle();
+        expect(controller.currentFilter.platforms, <String>{'PC'});
+        expect(find.byKey(const Key('save-filter-button')), findsOneWidget);
 
-      // Simpan Filter sebagai preset pengguna.
-      await tester.ensureVisible(find.byKey(const Key('save-filter-button')));
-      await tester.tap(find.byKey(const Key('save-filter-button')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('preset-name-field')), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const Key('preset-name-field')),
-        'PC Diskon',
-      );
-      await tester.tap(find.byKey(const Key('preset-save-confirm')));
-      await tester.pumpAndSettle();
-      expect(
-        controller.presets.any((preset) => preset.name == 'PC Diskon'),
-        isTrue,
-      );
-      await dismissSnackBars(tester);
+        // Simpan Filter sebagai preset pengguna.
+        await tester.ensureVisible(find.byKey(const Key('save-filter-button')));
+        await tester.tap(find.byKey(const Key('save-filter-button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('preset-name-field')), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const Key('preset-name-field')),
+          'PC Diskon',
+        );
+        await tester.tap(find.byKey(const Key('preset-save-confirm')));
+        await tester.pumpAndSettle();
+        expect(
+          controller.presets.any((preset) => preset.name == 'PC Diskon'),
+          isTrue,
+        );
+        await dismissSnackBars(tester);
 
-      // Reset Semua mengosongkan filter, pencarian, platform, dan urutan.
-      expect(find.byKey(const Key('reset-all-chip')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('reset-all-chip')));
-      await tester.pumpAndSettle();
-      expect(controller.hasActiveFilter, isFalse);
-      expect(controller.currentPage, 0);
-      expect(find.byKey(const Key('save-filter-button')), findsNothing);
-      expect(find.text('18 promo'), findsOneWidget);
-      expect(find.byKey(const Key('reset-all-chip')), findsNothing);
+        // Reset Semua mengosongkan filter, pencarian, platform, dan urutan.
+        expect(find.byKey(const Key('reset-all-chip')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('reset-all-chip')));
+        await tester.pumpAndSettle();
+        expect(controller.hasActiveFilter, isFalse);
+        expect(controller.currentPage, 0);
+        expect(find.byKey(const Key('save-filter-button')), findsNothing);
+        expect(find.text('18 promo'), findsOneWidget);
+        expect(find.byKey(const Key('reset-all-chip')), findsNothing);
 
-      // Tidak ada ikon hapus inline pada chip preset.
-      expect(
-        find.byKey(
-          const Key('preset-delete-${FilterPreset.builtinPcFreeId}'),
-        ),
-        findsNothing,
-      );
+        // Tidak ada ikon hapus inline pada chip preset.
+        expect(
+          find.byKey(
+            const Key('preset-delete-${FilterPreset.builtinPcFreeId}'),
+          ),
+          findsNothing,
+        );
 
-      // Hapus preset bawaan via tekan lama + konfirmasi.
-      final presetChip = find.byKey(
-        const Key('preset-${FilterPreset.builtinPcFreeId}'),
-      );
-      await tester.ensureVisible(presetChip);
-      await tester.pumpAndSettle();
-      await tester.longPress(presetChip);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('confirm-delete-preset')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('confirm-delete-preset')));
-      await tester.pumpAndSettle();
-      expect(
-        controller.presetById(FilterPreset.builtinPcFreeId),
-        isNull,
-      );
-      await dismissSnackBars(tester);
+        // Hapus preset bawaan via tekan lama + konfirmasi.
+        final presetChip = find.byKey(
+          const Key('preset-${FilterPreset.builtinPcFreeId}'),
+        );
+        await tester.ensureVisible(presetChip);
+        await tester.pumpAndSettle();
+        await tester.longPress(presetChip);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('confirm-delete-preset')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('confirm-delete-preset')));
+        await tester.pumpAndSettle();
+        expect(controller.presetById(FilterPreset.builtinPcFreeId), isNull);
+        await dismissSnackBars(tester);
 
-      // Muat ulang controller dengan prefs yang sama: preset terhapus tidak
-      // muncul kembali (flag seeded tetap true) dan preset pengguna tetap ada.
-      final reloaded = await newController(prefs: prefs);
-      expect(reloaded.presetById(FilterPreset.builtinPcFreeId), isNull);
-      expect(
-        reloaded.presets.any((preset) => preset.name == 'PC Diskon'),
-        isTrue,
-      );
-      expect(reloaded.presetById(FilterPreset.builtinSaleRatingId), isNotNull);
-      expect(tester.takeException(), isNull);
-    });
+        // Muat ulang controller dengan prefs yang sama: preset terhapus tidak
+        // muncul kembali (flag seeded tetap true) dan preset pengguna tetap ada.
+        final reloaded = await newController(prefs: prefs);
+        expect(reloaded.presetById(FilterPreset.builtinPcFreeId), isNull);
+        expect(
+          reloaded.presets.any((preset) => preset.name == 'PC Diskon'),
+          isTrue,
+        );
+        expect(
+          reloaded.presetById(FilterPreset.builtinSaleRatingId),
+          isNotNull,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('bottom sheet filter, badge, empty state, dan Reset Filter', (
       tester,
@@ -445,9 +451,7 @@ void main() {
     testWidgets('timeout dan HTTP 429 menampilkan estimasi Retry-After', (
       tester,
     ) async {
-      final timedOut = await newController(
-        failure: CatalogFailure.timeout(),
-      );
+      final timedOut = await newController(failure: CatalogFailure.timeout());
       await pumpApp(tester, timedOut);
       expect(find.byKey(const Key('failure-timeout')), findsOneWidget);
       expect(find.text('Koneksi waktu habis'), findsOneWidget);
@@ -483,10 +487,7 @@ void main() {
       await tester.pumpWidget(TagZeroApp(controller: limitedNoHeader));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('failure-rate-limit')), findsOneWidget);
-      expect(
-        find.textContaining('Retry-After tidak tersedia'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Retry-After tidak tersedia'), findsOneWidget);
       await tester.tap(find.byKey(const Key('retry-button')));
       await tester.pumpAndSettle();
       expect(limitedNoHeader.failure, isNull);
@@ -495,147 +496,150 @@ void main() {
   });
 
   group('Aksi promo, keranjang, dan detail', () {
-    testWidgets('salin, bagikan, klaim, wishlist, keranjang, dan detail sheet', (
-      tester,
-    ) async {
-      final native = FakeNativeBridge();
-      final launcher = FakeLinkLauncher();
-      final controller = await newController(native: native, launcher: launcher);
-      final clipboardCalls = <MethodCall>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-            if (call.method == 'Clipboard.setData') {
-              clipboardCalls.add(call);
-              return null;
-            }
-            if (call.method == 'Clipboard.getData') {
-              return <String, dynamic>{'text': ''};
-            }
-            return null;
-          });
-      addTearDown(() {
+    testWidgets(
+      'salin, bagikan, klaim, wishlist, keranjang, dan detail sheet',
+      (tester) async {
+        final native = FakeNativeBridge();
+        final launcher = FakeLinkLauncher();
+        final controller = await newController(
+          native: native,
+          launcher: launcher,
+        );
+        final clipboardCalls = <MethodCall>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(SystemChannels.platform, null);
-      });
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+              if (call.method == 'Clipboard.setData') {
+                clipboardCalls.add(call);
+                return null;
+              }
+              if (call.method == 'Clipboard.getData') {
+                return <String, dynamic>{'text': ''};
+              }
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null);
+        });
 
-      await pumpApp(tester, controller);
-      final item = controller.catalog.firstWhere((e) => e.id == 'free-07');
-      final expectedText = PromoText.build(item);
+        await pumpApp(tester, controller);
+        final item = controller.catalog.firstWhere((e) => e.id == 'free-07');
+        final expectedText = PromoText.build(item);
 
-      // Salin.
-      await tester.ensureVisible(
-        find.byKey(const Key('card-copy-free-07')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('card-copy-free-07')));
-      await tester.pumpAndSettle();
-      expect(clipboardCalls, hasLength(1));
-      final clipboardData =
-          clipboardCalls.single.arguments as Map<Object?, Object?>;
-      expect(clipboardData['text'], expectedText);
-      expect(
-        find.text('Teks promo disalin ke papan klip.'),
-        findsOneWidget,
-      );
-      await dismissSnackBars(tester);
+        // Salin.
+        await tester.ensureVisible(find.byKey(const Key('card-copy-free-07')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('card-copy-free-07')));
+        await tester.pumpAndSettle();
+        expect(clipboardCalls, hasLength(1));
+        final clipboardData =
+            clipboardCalls.single.arguments as Map<Object?, Object?>;
+        expect(clipboardData['text'], expectedText);
+        expect(find.text('Teks promo disalin ke papan klip.'), findsOneWidget);
+        await dismissSnackBars(tester);
 
-      // Bagikan.
-      await tester.tap(find.byKey(const Key('card-share-free-07')));
-      await tester.pump();
-      expect(native.sharedTexts, hasLength(1));
-      expect(native.sharedTexts.single.text, expectedText);
-      expect(native.sharedTexts.single.subject, 'Starfall Tactics');
-      expect(
-        expectedText,
-        startsWith(
-          'Starfall Tactics — Steam/PC\n'
-          'Gratis Rp0 (normal Rp219.000)\n'
-          'Batas: s.d. 29 Des 2026 04.00 WIB\n'
-          'Link: https://store.steampowered.com/',
-        ),
-      );
-      expect(expectedText.split('\n'), hasLength(4));
+        // Bagikan.
+        await tester.tap(find.byKey(const Key('card-share-free-07')));
+        await tester.pump();
+        expect(native.sharedTexts, hasLength(1));
+        expect(native.sharedTexts.single.text, expectedText);
+        expect(native.sharedTexts.single.subject, 'Starfall Tactics');
+        expect(
+          expectedText,
+          startsWith(
+            'Starfall Tactics — Steam/PC\n'
+            'Gratis Rp0 (normal Rp219.000)\n'
+            'Batas: s.d. 29 Des 2026 04.00 WIB\n'
+            'Link: https://store.steampowered.com/',
+          ),
+        );
+        expect(expectedText.split('\n'), hasLength(4));
 
-      // Klaim → buka URL di browser eksternal (fake).
-      await tester.tap(find.byKey(const Key('card-claim-free-07')));
-      await tester.pump();
-      expect(launcher.opened, <String>[item.targetUrl]);
+        // Klaim → buka URL di browser eksternal (fake).
+        await tester.tap(find.byKey(const Key('card-claim-free-07')));
+        await tester.pump();
+        expect(launcher.opened, <String>[item.targetUrl]);
 
-      // Wishlist + keranjang.
-      await tester.tap(find.byKey(const Key('card-wishlist-free-07')));
-      await tester.pumpAndSettle();
-      expect(controller.isInWishlist('free-07'), isTrue);
-      expect(find.text('Ditambahkan ke wishlist.'), findsOneWidget);
-      await dismissSnackBars(tester);
+        // Wishlist + keranjang.
+        await tester.tap(find.byKey(const Key('card-wishlist-free-07')));
+        await tester.pumpAndSettle();
+        expect(controller.isInWishlist('free-07'), isTrue);
+        expect(find.text('Ditambahkan ke wishlist.'), findsOneWidget);
+        await dismissSnackBars(tester);
 
-      await tester.tap(find.byKey(const Key('card-cart-free-07')));
-      await tester.pumpAndSettle();
-      expect(controller.isInCart('free-07'), isTrue);
-      expect(find.text('Ditambahkan ke keranjang.'), findsOneWidget);
-      await dismissSnackBars(tester);
+        await tester.tap(find.byKey(const Key('card-cart-free-07')));
+        await tester.pumpAndSettle();
+        expect(controller.isInCart('free-07'), isTrue);
+        expect(find.text('Ditambahkan ke keranjang.'), findsOneWidget);
+        await dismissSnackBars(tester);
 
-      // Kembali ke atas agar tombol keranjang di header terbangun.
-      await tester.drag(
-        find.byKey(const Key('catalog-scroll')),
-        const Offset(0, 1200),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('cart-button')), findsOneWidget);
+        // Kembali ke atas agar tombol keranjang di header terbangun.
+        await tester.drag(
+          find.byKey(const Key('catalog-scroll')),
+          const Offset(0, 1200),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('cart-button')), findsOneWidget);
 
-      // Sheet keranjang: hapus item.
-      await tester.tap(find.byKey(const Key('cart-button')));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: 'cart sheet open');
-      expect(find.text('Keranjang (1)'), findsOneWidget);
-      expect(find.byKey(const Key('cart-remove-free-07')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('cart-remove-free-07')));
-      await tester.pumpAndSettle();
-      expect(controller.cart, isEmpty);
-      expect(find.text('Keranjang kosong'), findsOneWidget);
-      expect(tester.takeException(), isNull, reason: 'cart sheet after remove');
-      await tester.tap(find.byKey(const Key('sheet-close')));
-      await tester.pumpAndSettle();
+        // Sheet keranjang: hapus item.
+        await tester.tap(find.byKey(const Key('cart-button')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'cart sheet open');
+        expect(find.text('Keranjang (1)'), findsOneWidget);
+        expect(find.byKey(const Key('cart-remove-free-07')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('cart-remove-free-07')));
+        await tester.pumpAndSettle();
+        expect(controller.cart, isEmpty);
+        expect(find.text('Keranjang kosong'), findsOneWidget);
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'cart sheet after remove',
+        );
+        await tester.tap(find.byKey(const Key('sheet-close')));
+        await tester.pumpAndSettle();
 
-      // Detail sheet.
-      await tester.ensureVisible(find.text('Starfall Tactics'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Starfall Tactics'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull, reason: 'detail sheet open');
-      expect(find.text('Detail promo'), findsOneWidget);
-      expect(find.byKey(const Key('detail-claim')), findsOneWidget);
-      expect(find.byKey(const Key('detail-copy')), findsOneWidget);
-      expect(find.byKey(const Key('detail-share')), findsOneWidget);
-      expect(find.byKey(const Key('detail-wishlist')), findsOneWidget);
-      expect(find.byKey(const Key('detail-cart')), findsOneWidget);
-      expect(find.text('Wishlist ✓'), findsOneWidget);
+        // Detail sheet.
+        await tester.ensureVisible(find.text('Starfall Tactics'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Starfall Tactics'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'detail sheet open');
+        expect(find.text('Detail promo'), findsOneWidget);
+        expect(find.byKey(const Key('detail-claim')), findsOneWidget);
+        expect(find.byKey(const Key('detail-copy')), findsOneWidget);
+        expect(find.byKey(const Key('detail-share')), findsOneWidget);
+        expect(find.byKey(const Key('detail-wishlist')), findsOneWidget);
+        expect(find.byKey(const Key('detail-cart')), findsOneWidget);
+        expect(find.text('Di Wishlist'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('detail-copy')));
-      await tester.pumpAndSettle();
-      expect(clipboardCalls, hasLength(2));
-      expect(find.text('Teks promo disalin ke papan klip.'), findsOneWidget);
-      await dismissSnackBars(tester);
+        await tester.tap(find.byKey(const Key('detail-copy')));
+        await tester.pumpAndSettle();
+        expect(clipboardCalls, hasLength(2));
+        expect(find.text('Teks promo disalin ke papan klip.'), findsOneWidget);
+        await dismissSnackBars(tester);
 
-      await tester.tap(find.byKey(const Key('detail-share')));
-      await tester.pumpAndSettle();
-      expect(native.sharedTexts, hasLength(2));
-      expect(native.sharedTexts.last.text, expectedText);
+        await tester.tap(find.byKey(const Key('detail-share')));
+        await tester.pumpAndSettle();
+        expect(native.sharedTexts, hasLength(2));
+        expect(native.sharedTexts.last.text, expectedText);
 
-      await tester.tap(find.byKey(const Key('detail-cart')));
-      await tester.pumpAndSettle();
-      expect(controller.isInCart('free-07'), isTrue);
-      await dismissSnackBars(tester);
+        await tester.tap(find.byKey(const Key('detail-cart')));
+        await tester.pumpAndSettle();
+        expect(controller.isInCart('free-07'), isTrue);
+        await dismissSnackBars(tester);
 
-      await tester.tap(find.byKey(const Key('detail-wishlist')));
-      await tester.pumpAndSettle();
-      expect(controller.isInWishlist('free-07'), isFalse);
-      expect(find.text('Wishlist'), findsOneWidget);
-      await dismissSnackBars(tester);
-      await tester.tap(find.byKey(const Key('sheet-close')));
-      await tester.pumpAndSettle();
-      expect(find.text('Detail promo'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+        await tester.tap(find.byKey(const Key('detail-wishlist')));
+        await tester.pumpAndSettle();
+        expect(controller.isInWishlist('free-07'), isFalse);
+        expect(find.text('Wishlist'), findsOneWidget);
+        await dismissSnackBars(tester);
+        await tester.tap(find.byKey(const Key('sheet-close')));
+        await tester.pumpAndSettle();
+        expect(find.text('Detail promo'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('Backup JSON', () {
@@ -646,6 +650,7 @@ void main() {
       final controller = await newController(native: native);
       final saleItem = controller.catalog.firstWhere((e) => e.id == 'sale-01');
       controller.toggleWishlist(saleItem);
+      controller.toggleBookmark(saleItem);
 
       await pumpApp(tester, controller);
       await tester.tap(find.byKey(const Key('nav-pengaturan')));
@@ -665,6 +670,12 @@ void main() {
       expect(data['appVersion'], AppInfo.version);
       expect(
         (data['wishlist'] as List<dynamic>).map(
+          (entry) => (entry as Map<String, dynamic>)['itemId'],
+        ),
+        <String>['sale-01'],
+      );
+      expect(
+        (data['bookmarks'] as List<dynamic>).map(
           (entry) => (entry as Map<String, dynamic>)['itemId'],
         ),
         <String>['sale-01'],
@@ -757,14 +768,14 @@ void main() {
       await tester.tap(find.byKey(const Key('import-merge')));
       await tester.pumpAndSettle();
       expect(controller.wishlist, hasLength(2));
-      expect(
-        controller.wishlist.map((e) => e.itemId).toSet(),
-        <String>{'sale-01', 'sale-02'},
-      );
+      expect(controller.wishlist.map((e) => e.itemId).toSet(), <String>{
+        'sale-01',
+        'sale-02',
+      });
       expect(controller.linkedAccounts.single.label, 'Akun impor');
       expect(
         find.textContaining(
-          'Backup digabungkan: 2 wishlist, 0 keranjang, 0 koleksi, 1 akun, 2 preset',
+          'Backup digabungkan: 2 wishlist, 0 keranjang, 0 koleksi, 0 bookmark, 1 akun, 2 preset',
         ),
         findsOneWidget,
       );
@@ -785,6 +796,8 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('import-backup-button')));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('import-replace')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('import-replace')));
       await tester.pumpAndSettle();
       expect(controller.wishlist, isEmpty);
@@ -796,7 +809,7 @@ void main() {
       expect(controller.sortFor(PromoCategory.free), SortOption.titleAsc);
       expect(
         find.textContaining(
-          'Backup ditimpa: 0 wishlist, 0 keranjang, 1 koleksi, 0 akun, 0 preset',
+          'Backup ditimpa: 0 wishlist, 0 keranjang, 1 koleksi, 0 bookmark, 0 akun, 0 preset',
         ),
         findsOneWidget,
       );
@@ -804,18 +817,13 @@ void main() {
 
       // 3) Berkas non-.json ditolak tanpa mengubah data lokal.
       queue(
-        makeBackup(
-          wishlist: <UserGameEntry>[incomingEntry],
-        ),
+        makeBackup(wishlist: <UserGameEntry>[incomingEntry]),
         name: 'backup.txt',
       );
       await tester.tap(find.byKey(const Key('import-backup-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('import-merge')), findsNothing);
-      expect(
-        find.textContaining('harus berekstensi .json'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('harus berekstensi .json'), findsOneWidget);
       expect(controller.owned.single.itemId, 'sale-03');
       expect(controller.wishlist, isEmpty);
       await dismissSnackBars(tester);
@@ -835,11 +843,7 @@ void main() {
       await dismissSnackBars(tester);
 
       // 5) Membatalkan dialog preview tidak mengubah data.
-      queue(
-        makeBackup(
-          wishlist: <UserGameEntry>[incomingEntry],
-        ),
-      );
+      queue(makeBackup(wishlist: <UserGameEntry>[incomingEntry]));
       await tester.tap(find.byKey(const Key('import-backup-button')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('import-cancel')));
@@ -872,7 +876,10 @@ void main() {
       // Kartu ringkasan membuka daftar/sheet terkait.
       await tester.tap(find.byKey(const Key('stat-wishlist')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('collection-empty-wishlist')), findsOneWidget);
+      expect(
+        find.byKey(const Key('collection-empty-wishlist')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const Key('collection-tab-owned')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('collection-empty-owned')), findsOneWidget);
@@ -893,20 +900,30 @@ void main() {
 
       await tester.tap(find.byKey(const Key('add-account-button')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('account-provider-GOG')));
+      expect(
+        find.byKey(const Key('account-provider-Epic Games')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('account-provider-GOG')), findsNothing);
+      expect(
+        find.byKey(const Key('account-provider-Google Play')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('account-provider-Manual')), findsNothing);
+      await tester.tap(find.byKey(const Key('account-provider-Steam')));
       await tester.pump();
       await tester.enterText(
         find.byKey(const Key('account-label-field')),
-        'Akun GOG utama',
+        'Akun Steam utama',
       );
       await tester.tap(find.byKey(const Key('account-save-confirm')));
       await tester.pumpAndSettle();
       expect(controller.linkedAccounts, hasLength(1));
       final account = controller.linkedAccounts.single;
-      expect(account.provider, 'GOG');
-      expect(account.label, 'Akun GOG utama');
+      expect(account.provider, 'Steam');
+      expect(account.label, 'Akun Steam utama');
       expect(find.byKey(Key('account-card-${account.id}')), findsOneWidget);
-      expect(find.text('Akun GOG ditambahkan.'), findsOneWidget);
+      expect(find.text('Akun Steam ditambahkan.'), findsOneWidget);
       await dismissSnackBars(tester);
 
       await tester.tap(find.byKey(Key('account-card-${account.id}')));
@@ -927,11 +944,6 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('#0F1115'), findsNothing);
-      expect(find.text('Sumber promo game & loot gratis.'), findsOneWidget);
-      expect(
-        find.text('Sumber harga diskon & perbandingan toko PC.'),
-        findsOneWidget,
-      );
       await scrollTo(
         tester,
         find.byKey(const Key('theme-switch')),
@@ -952,6 +964,11 @@ void main() {
         tester,
         find.byKey(const Key('link-gamerpower')),
         within: const Key('settings-scroll'),
+      );
+      expect(find.text('Sumber promo game & loot gratis.'), findsOneWidget);
+      expect(
+        find.text('Sumber harga diskon & perbandingan toko PC.'),
+        findsOneWidget,
       );
       await tester.tap(find.byKey(const Key('link-gamerpower')));
       await tester.pump();

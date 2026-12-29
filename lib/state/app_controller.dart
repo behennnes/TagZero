@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants.dart';
 import '../data/seed_catalog.dart';
 import '../models/account_sync.dart';
+import '../models/app_tab.dart';
+import '../models/bookmark.dart';
 import '../models/catalog_item.dart';
 import '../models/filter_preset.dart';
 import '../models/filter_state.dart';
@@ -87,6 +89,7 @@ class BackupApplyOutcome {
     required this.wishlistCount,
     required this.cartCount,
     required this.ownedCount,
+    required this.bookmarkCount,
     required this.accountCount,
     required this.presetCount,
   });
@@ -95,6 +98,7 @@ class BackupApplyOutcome {
   final int wishlistCount;
   final int cartCount;
   final int ownedCount;
+  final int bookmarkCount;
   final int accountCount;
   final int presetCount;
 }
@@ -200,6 +204,8 @@ class AppController extends ChangeNotifier {
   final Map<String, UserGameEntry> _wishlist = <String, UserGameEntry>{};
   final Map<String, UserGameEntry> _cart = <String, UserGameEntry>{};
   final Map<String, UserGameEntry> _owned = <String, UserGameEntry>{};
+  final Map<String, BookmarkEntry> _bookmarks = <String, BookmarkEntry>{};
+  BookmarkPlatform? _bookmarkFilter;
 
   List<FilterPreset> _presets = <FilterPreset>[];
   List<LinkedAccount> _accounts = <LinkedAccount>[];
@@ -208,7 +214,7 @@ class AppController extends ChangeNotifier {
   final Set<String> _connectedAccounts = <String>{};
   final Set<String> _syncingAccounts = <String>{};
   bool _darkMode = true;
-  int _tabIndex = 0;
+  AppTab _tab = AppTab.promo;
   PromoCategory _category = PromoCategory.free;
   CatalogFailure? _failure;
 
@@ -229,6 +235,7 @@ class AppController extends ChangeNotifier {
     _readEntries(StorageKeys.wishlist, _wishlist);
     _readEntries(StorageKeys.cart, _cart);
     _readEntries(StorageKeys.owned, _owned);
+    _readBookmarks();
   }
 
   FilterState _readFilter(PromoCategory category) {
@@ -304,6 +311,26 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  void _readBookmarks() {
+    final raw = prefs.getString(StorageKeys.bookmarks);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      for (final item in decoded) {
+        if (item is! Map) continue;
+        try {
+          final entry = BookmarkEntry.fromJson(Map<String, dynamic>.from(item));
+          _bookmarks[entry.item.id] = entry;
+        } on FormatException {
+          // Lewati bookmark rusak; entri lain tetap dimuat.
+        }
+      }
+    } on Object {
+      // Abaikan data rusak.
+    }
+  }
+
   List<LinkedAccount> _readAccounts() {
     final raw = prefs.getString(StorageKeys.linkedAccounts);
     if (raw == null || raw.isEmpty) return <LinkedAccount>[];
@@ -358,6 +385,22 @@ class AppController extends ChangeNotifier {
     prefs.setString(key, jsonEncode(list));
   }
 
+  List<BookmarkEntry> _sortedBookmarks([Iterable<BookmarkEntry>? source]) {
+    final list = (source ?? _bookmarks.values).toList();
+    list.sort((a, b) {
+      final bySaved = b.bookmarkedAtUtc.compareTo(a.bookmarkedAtUtc);
+      return bySaved != 0 ? bySaved : a.item.id.compareTo(b.item.id);
+    });
+    return list;
+  }
+
+  void _persistBookmarks() {
+    prefs.setString(
+      StorageKeys.bookmarks,
+      jsonEncode(_sortedBookmarks().map((entry) => entry.toJson()).toList()),
+    );
+  }
+
   void _readSyncRecords() {
     final raw = prefs.getString(StorageKeys.accountSyncCache);
     if (raw == null || raw.isEmpty) return;
@@ -396,7 +439,8 @@ class AppController extends ChangeNotifier {
   // Navigasi & tema
   // ---------------------------------------------------------------------------
 
-  int get tabIndex => _tabIndex;
+  AppTab get currentTab => _tab;
+  int get tabIndex => _tab.index;
   PromoCategory get category => _category;
   bool get isDarkMode => _darkMode;
   ThemeMode get themeMode => _darkMode ? ThemeMode.dark : ThemeMode.light;
@@ -413,23 +457,22 @@ class AppController extends ChangeNotifier {
       List<SourceSyncStatus>.unmodifiable(_sourceStatuses.values);
   SourceSyncStatus? sourceStatus(PromoSource source) => _sourceStatuses[source];
 
-  void setTab(int index) {
-    final next = index.clamp(0, 2);
-    if (next == _tabIndex) return;
-    _tabIndex = next;
+  void setTab(AppTab tab) {
+    if (tab == _tab) return;
+    _tab = tab;
     notifyListeners();
   }
 
   void setCategory(PromoCategory category) {
     if (_category == category) {
-      if (_tabIndex != 0) {
-        _tabIndex = 0;
+      if (_tab != AppTab.promo) {
+        _tab = AppTab.promo;
         notifyListeners();
       }
       return;
     }
     _category = category;
-    _tabIndex = 0;
+    _tab = AppTab.promo;
     notifyListeners();
   }
 
@@ -586,7 +629,7 @@ class AppController extends ChangeNotifier {
   void applyPreset(String id) {
     final preset = presetById(id);
     if (preset == null) return;
-    _tabIndex = 0;
+    _tab = AppTab.promo;
     _category = preset.category;
     _filters[preset.category] = preset.filterState;
     _sorts[preset.category] = preset.sortOption;
@@ -626,6 +669,57 @@ class AppController extends ChangeNotifier {
   List<UserGameEntry> get owned => _sortedEntries(_owned);
   List<LinkedAccount> get linkedAccounts =>
       List<LinkedAccount>.unmodifiable(_accounts);
+
+  List<BookmarkEntry> get bookmarks => _sortedBookmarks();
+
+  BookmarkPlatform? get bookmarkFilter => _bookmarkFilter;
+
+  List<BookmarkEntry> get filteredBookmarks {
+    final filter = _bookmarkFilter;
+    return _sortedBookmarks(
+      filter == null
+          ? null
+          : _bookmarks.values.where((entry) => entry.platform == filter),
+    );
+  }
+
+  int get bookmarkCount => _bookmarks.length;
+
+  bool isBookmarked(String itemId) => _bookmarks.containsKey(itemId);
+
+  void setBookmarkFilter(BookmarkPlatform? platform) {
+    if (platform == _bookmarkFilter) return;
+    _bookmarkFilter = platform;
+    notifyListeners();
+  }
+
+  bool toggleBookmark(CatalogItem item) {
+    final bool nowPresent;
+    if (_bookmarks.remove(item.id) != null) {
+      nowPresent = false;
+    } else {
+      _bookmarks[item.id] = BookmarkEntry(item: item, bookmarkedAtUtc: _now());
+      nowPresent = true;
+    }
+    _persistBookmarks();
+    notifyListeners();
+    return nowPresent;
+  }
+
+  bool removeBookmark(String itemId) {
+    if (_bookmarks.remove(itemId) == null) return false;
+    _persistBookmarks();
+    notifyListeners();
+    return true;
+  }
+
+  /// Memulihkan bookmark yang baru dihapus, termasuk urutan waktu aslinya.
+  void restoreBookmark(BookmarkEntry entry) {
+    if (_bookmarks.containsKey(entry.item.id)) return;
+    _bookmarks[entry.item.id] = entry;
+    _persistBookmarks();
+    notifyListeners();
+  }
 
   bool isInWishlist(String itemId) => _wishlist.containsKey(itemId);
   bool isInCart(String itemId) => _cart.containsKey(itemId);
@@ -881,6 +975,7 @@ class AppController extends ChangeNotifier {
       wishlist: wishlist,
       cart: cart,
       owned: owned,
+      bookmarks: bookmarks,
       linkedAccounts: linkedAccounts,
       filters: Map<PromoCategory, FilterState>.of(_filters),
       sorts: Map<PromoCategory, SortOption>.of(_sorts),
@@ -940,6 +1035,9 @@ class AppController extends ChangeNotifier {
     _owned
       ..clear()
       ..addEntries(result.owned.map((e) => MapEntry(e.itemId, e)));
+    _bookmarks
+      ..clear()
+      ..addEntries(result.bookmarks.map((e) => MapEntry(e.item.id, e)));
     _accounts = List<LinkedAccount>.of(result.linkedAccounts);
     _presets = List<FilterPreset>.of(result.presets);
     if (mode == BackupApplyMode.replace) {
@@ -958,6 +1056,7 @@ class AppController extends ChangeNotifier {
     _persistEntries(StorageKeys.wishlist, _wishlist);
     _persistEntries(StorageKeys.cart, _cart);
     _persistEntries(StorageKeys.owned, _owned);
+    _persistBookmarks();
     _persistAccounts();
     _persistPresets();
     await _persistSyncRecords();
@@ -969,6 +1068,7 @@ class AppController extends ChangeNotifier {
       wishlistCount: _wishlist.length,
       cartCount: _cart.length,
       ownedCount: _owned.length,
+      bookmarkCount: _bookmarks.length,
       accountCount: _accounts.length,
       presetCount: _presets.length,
     );

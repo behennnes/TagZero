@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/design/app_palette.dart';
 import '../../core/formatters.dart';
+import '../../models/app_tab.dart';
 import '../../state/app_scope.dart';
 import 'common.dart';
 
@@ -34,8 +35,7 @@ class _CartSheet extends StatelessWidget {
         children: <Widget>[
           SheetHeader(
             title: 'Keranjang (${entries.length})',
-            subtitle:
-                'Promo yang ingin diklaim nanti. Klaim tetap dilakukan di toko resmi.',
+            subtitle: 'Promo yang ingin diklaim nanti. Klaim tetap dilakukan di toko resmi.',
           ),
           if (entries.isEmpty)
             const Flexible(
@@ -45,8 +45,7 @@ class _CartSheet extends StatelessWidget {
                 child: EmptyStatePanel(
                   icon: Icons.shopping_cart_outlined,
                   title: 'Keranjang kosong',
-                  message:
-                      'Tambahkan promo dari kartu katalog untuk menyimpannya di sini.',
+                  message: 'Tambahkan promo dari kartu katalog untuk menyimpannya di sini.',
                 ),
               ),
             )
@@ -86,7 +85,9 @@ class _CartSheet extends StatelessWidget {
                                 '${entry.store} · ${entry.platforms.join(', ')}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(itemContext).textTheme.bodySmall,
+                                style: Theme.of(itemContext)
+                                    .textTheme
+                                    .bodySmall,
                               ),
                             ],
                           ),
@@ -159,7 +160,7 @@ class _CartSheet extends StatelessWidget {
                       compact: true,
                       onPressed: () {
                         Navigator.of(context).pop();
-                        controller.setTab(1);
+                        controller.setTab(AppTab.account);
                       },
                     ),
                   ),

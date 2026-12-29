@@ -13,10 +13,11 @@ String accountStatusText(
   LinkedAccount account,
   AccountSyncRecord? record,
 ) {
-  if (!account.supportsApiSync ||
-      !controller.isCredentialConnected(account.id) ||
-      record == null) {
-    return 'Lokal · Manual';
+  if (!account.supportsApiSync) {
+    return 'Belum terhubung';
+  }
+  if (!controller.isCredentialConnected(account.id) || record == null) {
+    return 'Belum terhubung';
   }
   switch (record.status) {
     case AccountSyncStatus.synced:

@@ -5,7 +5,6 @@ import '../core/design/app_palette.dart';
 import '../core/design/app_theme.dart';
 import '../models/account_sync.dart';
 import '../models/user_models.dart';
-import '../services/native_bridge.dart';
 import '../state/app_controller.dart';
 import '../state/app_scope.dart';
 import 'widgets/account_avatar.dart';
@@ -23,9 +22,6 @@ class AccountPage extends StatefulWidget {
 }
 
 class _AccountPageState extends State<AccountPage> {
-  bool _scanning = false;
-  List<InstalledGame>? _lastScan;
-
   Future<void> _showForm({String? accountId}) async {
     final controller = AppScope.read(context);
     LinkedAccount? editing;
@@ -134,31 +130,12 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  Future<void> _scanInstalledGames() async {
-    if (_scanning) return;
-    final controller = AppScope.read(context);
-    setState(() => _scanning = true);
-    try {
-      final games = await controller.scanInstalledGames();
-      if (!mounted) return;
-      setState(() => _lastScan = games);
-      await showAppBottomSheet<void>(
-        context: context,
-        builder: (_) => _InstalledGamesSheet(games: games),
-      );
-    } on NativeScanException catch (error) {
-      if (!mounted) return;
-      showAppSnackBar(context, error.message, error: true);
-    } on Object {
-      if (!mounted) return;
-      showAppSnackBar(
-        context,
-        'Gagal memindai game di perangkat.',
-        error: true,
-      );
-    } finally {
-      if (mounted) setState(() => _scanning = false);
-    }
+  List<LinkedAccount> _officialAccounts(AppController controller) {
+    return controller.linkedAccounts
+        .where(
+          (account) => LinkedAccount.syncProviders.contains(account.provider),
+        )
+        .toList(growable: false);
   }
 
   @override
@@ -166,7 +143,7 @@ class _AccountPageState extends State<AccountPage> {
     final controller = AppScope.of(context);
     final palette = context.palette;
     final textTheme = Theme.of(context).textTheme;
-    final accounts = controller.linkedAccounts;
+    final accounts = _officialAccounts(controller);
 
     return SingleChildScrollView(
       key: const Key('account-scroll'),
@@ -244,8 +221,8 @@ class _AccountPageState extends State<AccountPage> {
               icon: Icons.person_add_alt_1_outlined,
               title: 'Belum ada akun tertaut',
               message:
-                  'Tambahkan akun secara manual, atau hubungkan API key Steam/'
-                  'itch.io untuk menampilkan library tersinkron.',
+                  'Hubungkan API key Steam atau itch.io untuk menampilkan '
+                  'library tersinkron. Koneksi lain tidak ditampilkan di sini.',
             )
           else
             for (final account in accounts)
@@ -258,51 +235,6 @@ class _AccountPageState extends State<AccountPage> {
                   onTap: () => _showDetail(account.id),
                 ),
               ),
-          const SizedBox(height: 8),
-          FlatCard(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 15,
-                  color: palette.textSecondary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Epic Games, GOG, dan Google Play saat ini berstatus '
-                    'Lokal · Manual — tanpa scraping atau login cookie tidak resmi.',
-                    style: textTheme.bodySmall?.copyWith(fontSize: 11.5),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 22),
-          const SectionLabel('Game di perangkat'),
-          const SizedBox(height: 8),
-          Text(
-            'Opsional dan hanya berjalan saat kamu menekan tombol. Hasil '
-            'pemindaian tidak dikirim ke server dan tidak ikut Backup JSON.',
-            style: textTheme.bodySmall?.copyWith(fontSize: 11.5),
-          ),
-          const SizedBox(height: 8),
-          AppButton(
-            key: const Key('scan-installed-games-button'),
-            label: _scanning ? 'Memindai…' : 'Pindai Game di Perangkat',
-            icon: Icons.phone_android_rounded,
-            expand: true,
-            onPressed: _scanning ? null : _scanInstalledGames,
-          ),
-          if (_lastScan != null) ...<Widget>[
-            const SizedBox(height: 6),
-            MonoText(
-              '${_lastScan!.length} game terdeteksi pada pemindaian terakhir',
-              style: TextStyle(fontSize: 11, color: palette.textSecondary),
-            ),
-          ],
           const SizedBox(height: 18),
           Row(
             children: <Widget>[
@@ -533,7 +465,7 @@ class _AccountFormDialogState extends State<_AccountFormDialog> {
   void initState() {
     super.initState();
     final account = widget.account;
-    _provider = account?.provider ?? LinkedAccount.providers.first;
+    _provider = account?.provider ?? LinkedAccount.syncProviders.first;
     _labelController = TextEditingController(text: account?.label ?? '');
     _identifierController = TextEditingController(
       text: account?.identifier ?? '',
@@ -611,7 +543,7 @@ class _AccountFormDialogState extends State<_AccountFormDialog> {
           spacing: 8,
           runSpacing: 8,
           children: <Widget>[
-            for (final provider in LinkedAccount.providers)
+            for (final provider in LinkedAccount.syncProviders)
               AppChip(
                 key: Key('account-provider-$provider'),
                 label: provider,
@@ -815,82 +747,6 @@ class _Field extends StatelessWidget {
             color: palette.textSecondary,
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _InstalledGamesSheet extends StatelessWidget {
-  const _InstalledGamesSheet({required this.games});
-
-  final List<InstalledGame> games;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final textTheme = Theme.of(context).textTheme;
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          SheetHeader(
-            title: 'Game di perangkat',
-            subtitle: '${games.length} aplikasi berkategori game · hanya lokal',
-          ),
-          if (games.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              child: Text(
-                'Tidak ada aplikasi berkategori game yang terdeteksi '
-                'pada perangkat ini.',
-                style: textTheme.bodySmall,
-              ),
-            )
-          else
-            Flexible(
-              child: ListView.separated(
-                key: const Key('installed-games-list'),
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-                itemCount: games.length,
-                separatorBuilder: (_, _) =>
-                    Divider(height: 1, thickness: 1, color: palette.border),
-                itemBuilder: (_, index) {
-                  final game = games[index];
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          game.appName,
-                          style: textTheme.titleMedium?.copyWith(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        MonoText(
-                          game.versionName.isEmpty
-                              ? game.packageName
-                              : '${game.packageName} · ${game.versionName}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
       ),
     );
   }

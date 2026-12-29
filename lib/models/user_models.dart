@@ -169,6 +169,9 @@ class LinkedAccount {
     'Manual',
   ];
 
+  /// Provider yang memiliki koneksi resmi dan didukung sinkronisasi API.
+  static const List<String> syncProviders = <String>['Steam', 'itch.io'];
+
   final String id;
   final String provider;
   final String label;

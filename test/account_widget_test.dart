@@ -148,7 +148,8 @@ void main() {
       expect(store.values[account.id], 'SECRET-WIDGET');
       expect(find.text('SECRET-WIDGET'), findsNothing);
       expect(find.text('Steam Utama'), findsOneWidget);
-      expect(find.text('Lokal · Manual'), findsOneWidget);
+      expect(find.text('Belum terhubung'), findsOneWidget);
+      expect(find.text('Lokal · Manual'), findsNothing);
 
       // Sinkronkan lewat sheet detail.
       await tester.tap(find.byKey(Key('account-card-${account.id}')));
@@ -208,7 +209,8 @@ void main() {
       await tester.tap(find.byKey(const Key('sheet-close')));
       await tester.pumpAndSettle();
       expect(find.text('Steam Diubah'), findsOneWidget);
-      expect(find.text('Lokal · Manual'), findsOneWidget);
+      expect(find.text('Belum terhubung'), findsOneWidget);
+      expect(find.text('Lokal · Manual'), findsNothing);
       expect(find.byKey(Key('account-stat-games-${account.id}')), findsNothing);
 
       // Hapus lewat detail + konfirmasi.
@@ -223,34 +225,49 @@ void main() {
     },
   );
 
-  testWidgets('pemindaian game opt-in hanya berjalan setelah tombol ditekan', (
-    tester,
-  ) async {
-    final store = FakeCredentialStore();
-    final native = FakeScanNativeBridge(
-      games: const <InstalledGame>[
-        InstalledGame(
-          appName: 'Game Android',
-          packageName: 'com.contoh.game',
-          versionName: '1.2.3',
-        ),
-      ],
-    );
-    final controller = await _controller(store: store, nativeBridge: native);
-    await _pump(tester, controller);
-    expect(native.scanCalls, 0);
+  testWidgets(
+    'pemindaian game opt-in ada di Pengaturan dan berjalan saat ditekan',
+    (tester) async {
+      final store = FakeCredentialStore();
+      final native = FakeScanNativeBridge(
+        games: const <InstalledGame>[
+          InstalledGame(
+            appName: 'Game Android',
+            packageName: 'com.contoh.game',
+            versionName: '1.2.3',
+          ),
+        ],
+      );
+      final controller = await _controller(store: store, nativeBridge: native);
+      await _pump(tester, controller);
 
-    await _tapVisible(
-      tester,
-      find.byKey(const Key('scan-installed-games-button')),
-    );
-    expect(native.scanCalls, 1);
-    expect(find.text('Game di perangkat'), findsOneWidget);
-    expect(find.text('Game Android'), findsOneWidget);
-    expect(find.text('com.contoh.game · 1.2.3'), findsOneWidget);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString(StorageKeys.accountSyncCache), isNull);
-  });
+      // Tab Akun sudah tidak memuat kontrol scan.
+      expect(
+        find.byKey(const Key('scan-installed-games-button')),
+        findsNothing,
+      );
+      expect(find.text('Game di perangkat'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('nav-pengaturan')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('scan-installed-games-button')),
+        findsOneWidget,
+      );
+      expect(native.scanCalls, 0);
+
+      await _tapVisible(
+        tester,
+        find.byKey(const Key('scan-installed-games-button')),
+      );
+      expect(native.scanCalls, 1);
+      expect(find.text('Game di perangkat'), findsOneWidget);
+      expect(find.text('Game Android'), findsOneWidget);
+      expect(find.text('com.contoh.game · 1.2.3'), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(StorageKeys.accountSyncCache), isNull);
+    },
+  );
 
   testWidgets('preview Replace memperingatkan API key dan cache dibersihkan', (
     tester,
