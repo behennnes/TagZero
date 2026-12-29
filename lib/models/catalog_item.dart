@@ -32,6 +32,7 @@ class CatalogItem {
     this.endsAtUtc,
     this.ratingPercent,
     this.reviewCount,
+    this.imageUrl,
     this.source = 'TagZero Seed',
   });
 
@@ -53,6 +54,9 @@ class CatalogItem {
   /// Persentase ulasan positif 0–100 (null bila sumber tidak menyediakan).
   final int? ratingPercent;
   final int? reviewCount;
+
+  /// Cover art HTTPS dari sumber promo; `null` memakai monogram lokal.
+  final String? imageUrl;
   final String source;
 
   int get effectivePriceIdr => salePriceIdr < 0 ? 0 : salePriceIdr;

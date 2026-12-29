@@ -8,9 +8,12 @@ import '../data/seed_catalog.dart';
 import '../models/catalog_item.dart';
 import '../models/filter_preset.dart';
 import '../models/filter_state.dart';
+import '../models/promo_source.dart';
 import '../models/user_models.dart';
 import '../services/backup_codec.dart';
 import '../services/backup_file_picker.dart';
+import '../services/catalog_cache.dart';
+import '../services/catalog_repository.dart';
 import '../services/link_launcher.dart';
 import '../services/native_bridge.dart';
 import '../services/parsers.dart';
@@ -99,10 +102,23 @@ class AppController extends ChangeNotifier {
     this.linkLauncher = const LinkLauncher(),
     this.filePicker = const BackupFilePicker(),
     CatalogFailure? initialFailure,
+    CatalogRepository? repository,
   }) : _clock = clock ?? DateTime.now,
        _nativeBridge = nativeBridge ?? NativeBridge(),
        _failure = initialFailure {
-    _catalog = catalog ?? buildSeedCatalog(nowUtc: _now());
+    _repository = repository ?? CatalogRepository(prefs: prefs, clock: _clock);
+    _seedCatalog = catalog ?? buildSeedCatalog(nowUtc: _now());
+    _rate = _repository.initialRate(nowUtc: _now());
+    final cache = _repository.readCache();
+    _lastSyncUtc = cache.lastSuccessfulSyncUtc;
+    if (catalog != null) {
+      _catalog = List<CatalogItem>.of(catalog);
+    } else {
+      final composed = _composeCatalog(cache, _rate.rate);
+      _catalog = composed.items;
+      _usingSeedFree = composed.seedFree;
+      _usingSeedSale = composed.seedSale;
+    }
     _load();
   }
 
@@ -113,6 +129,7 @@ class AppController extends ChangeNotifier {
     LinkLauncher linkLauncher = const LinkLauncher(),
     BackupFilePicker filePicker = const BackupFilePicker(),
     CatalogFailure? initialFailure,
+    CatalogRepository? repository,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     return AppController(
@@ -123,6 +140,7 @@ class AppController extends ChangeNotifier {
       linkLauncher: linkLauncher,
       filePicker: filePicker,
       initialFailure: initialFailure,
+      repository: repository,
     );
   }
 
@@ -134,8 +152,19 @@ class AppController extends ChangeNotifier {
   final LinkLauncher linkLauncher;
   final BackupFilePicker filePicker;
 
-  late final List<CatalogItem> _catalog;
-  final Map<PromoCategory, FilterState> _filters = <PromoCategory, FilterState>{};
+  late final CatalogRepository _repository;
+  late List<CatalogItem> _catalog;
+  late final List<CatalogItem> _seedCatalog;
+  late FxRate _rate;
+  DateTime? _lastSyncUtc;
+  bool _isRefreshing = false;
+  bool _isOffline = false;
+  bool _usingSeedFree = false;
+  bool _usingSeedSale = false;
+  Map<PromoSource, SourceSyncStatus> _sourceStatuses =
+      const <PromoSource, SourceSyncStatus>{};
+  final Map<PromoCategory, FilterState> _filters =
+      <PromoCategory, FilterState>{};
   final Map<PromoCategory, SortOption> _sorts = <PromoCategory, SortOption>{};
   final Map<PromoCategory, int> _pages = <PromoCategory, int>{
     PromoCategory.free: 0,
@@ -212,9 +241,7 @@ class AppController extends ChangeNotifier {
       for (final item in decoded) {
         if (item is! Map) continue;
         try {
-          result.add(
-            FilterPreset.fromJson(Map<String, dynamic>.from(item)),
-          );
+          result.add(FilterPreset.fromJson(Map<String, dynamic>.from(item)));
         } on FormatException {
           // Lewati preset yang rusak; preset lain tetap dimuat.
         }
@@ -234,9 +261,7 @@ class AppController extends ChangeNotifier {
       for (final item in decoded) {
         if (item is! Map) continue;
         try {
-          final entry = UserGameEntry.fromJson(
-            Map<String, dynamic>.from(item),
-          );
+          final entry = UserGameEntry.fromJson(Map<String, dynamic>.from(item));
           target[entry.itemId] = entry;
         } on FormatException {
           // Lewati entri rusak.
@@ -257,9 +282,7 @@ class AppController extends ChangeNotifier {
       for (final item in decoded) {
         if (item is! Map) continue;
         try {
-          result.add(
-            LinkedAccount.fromJson(Map<String, dynamic>.from(item)),
-          );
+          result.add(LinkedAccount.fromJson(Map<String, dynamic>.from(item)));
         } on FormatException {
           // Lewati akun rusak.
         }
@@ -292,7 +315,9 @@ class AppController extends ChangeNotifier {
   }
 
   void _persistEntries(String key, Map<String, UserGameEntry> entries) {
-    final list = _sortedEntries(entries).map((entry) => entry.toJson()).toList();
+    final list = _sortedEntries(entries)
+        .map((entry) => entry.toJson())
+        .toList();
     prefs.setString(key, jsonEncode(list));
   }
 
@@ -313,6 +338,16 @@ class AppController extends ChangeNotifier {
   ThemeMode get themeMode => _darkMode ? ThemeMode.dark : ThemeMode.light;
   CatalogFailure? get failure => _failure;
   List<CatalogItem> get catalog => List<CatalogItem>.unmodifiable(_catalog);
+  bool get isRefreshing => _isRefreshing;
+  bool get isOffline => _isOffline;
+  bool get usingSeedFree => _usingSeedFree;
+  bool get usingSeedSale => _usingSeedSale;
+  bool get usingAnySeed => _usingSeedFree || _usingSeedSale;
+  DateTime? get lastSyncUtc => _lastSyncUtc;
+  FxRate get usdIdrRate => _rate;
+  List<SourceSyncStatus> get sourceStatuses =>
+      List<SourceSyncStatus>.unmodifiable(_sourceStatuses.values);
+  SourceSyncStatus? sourceStatus(PromoSource source) => _sourceStatuses[source];
 
   void setTab(int index) {
     final next = index.clamp(0, 2);
@@ -423,7 +458,9 @@ class AppController extends ChangeNotifier {
   /// Reset filter (termasuk pencarian & platform) dan kembalikan urutan default.
   void resetAll() {
     final changed =
-        currentFilter.isActive || currentSort != defaultSort || currentPage != 0;
+        currentFilter.isActive ||
+        currentSort != defaultSort ||
+        currentPage != 0;
     _filters[_category] = FilterState.empty();
     _sorts[_category] = defaultSort;
     _pages[_category] = 0;
@@ -713,8 +750,74 @@ class AppController extends ChangeNotifier {
   Future<bool> openExternalUrl(String url) => linkLauncher.openExternal(url);
 
   // ---------------------------------------------------------------------------
-  // Status katalog (empty state)
+  // Sinkronisasi live, cache, dan status katalog
   // ---------------------------------------------------------------------------
+
+  ({List<CatalogItem> items, bool seedFree, bool seedSale}) _composeCatalog(
+    CatalogCacheData cache,
+    double usdToIdr,
+  ) {
+    List<CatalogItem> liveFor(PromoCategory category) {
+      return cache
+          .itemsForCategory(category)
+          .map((promo) => promo.toCatalogItem(usdToIdr: usdToIdr))
+          .toList(growable: false);
+    }
+
+    final freeLive = liveFor(PromoCategory.free);
+    final saleLive = liveFor(PromoCategory.sale);
+    final freeAuthoritative = cache.hasAuthoritativeCategory(
+      PromoCategory.free,
+    );
+    final saleAuthoritative = cache.hasAuthoritativeCategory(
+      PromoCategory.sale,
+    );
+    final useSeedFree = !freeAuthoritative;
+    final useSeedSale = !saleAuthoritative;
+    final freeItems = useSeedFree
+        ? _seedCatalog
+              .where((item) => item.category == PromoCategory.free)
+              .toList(growable: false)
+        : freeLive;
+    final saleItems = useSeedSale
+        ? _seedCatalog
+              .where((item) => item.category == PromoCategory.sale)
+              .toList(growable: false)
+        : saleLive;
+    return (
+      items: <CatalogItem>[...freeItems, ...saleItems],
+      seedFree: useSeedFree,
+      seedSale: useSeedSale,
+    );
+  }
+
+  /// Refresh manual/pull-to-refresh. Tidak dipanggil otomatis oleh konstruktor
+  /// agar widget test tidak pernah menyentuh jaringan.
+  Future<void> refreshCatalog() async {
+    if (_isRefreshing) return;
+    _isRefreshing = true;
+    notifyListeners();
+    try {
+      final result = await _repository.refresh();
+      final composed = _composeCatalog(result.cache, result.rate.rate);
+      _catalog = composed.items;
+      _usingSeedFree = composed.seedFree;
+      _usingSeedSale = composed.seedSale;
+      _rate = result.rate;
+      _lastSyncUtc = result.cache.lastSuccessfulSyncUtc;
+      _sourceStatuses = result.statuses;
+      _isOffline = !result.anyPrimarySuccess;
+      _failure = null;
+      for (final category in PromoCategory.values) {
+        _pages[category] = 0;
+      }
+    } on Object {
+      _isOffline = true;
+    } finally {
+      _isRefreshing = false;
+      notifyListeners();
+    }
+  }
 
   void setFailure(CatalogFailure? failure) {
     if (identical(_failure, failure)) return;

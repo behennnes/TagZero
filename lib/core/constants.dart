@@ -16,10 +16,8 @@ abstract final class AppInfo {
 /// CheapShark `/redirect?dealID=...` hanya dibuka di browser eksternal lewat
 /// `url_launcher`, tidak pernah dipanggil sebagai endpoint HTTP.
 abstract final class Endpoints {
-  static const String gamerPowerApiBaseUrl =
-      'https://www.gamerpower.com/api';
-  static const String gamerPowerAttributionUrl =
-      'https://www.gamerpower.com';
+  static const String gamerPowerApiBaseUrl = 'https://www.gamerpower.com/api';
+  static const String gamerPowerAttributionUrl = 'https://www.gamerpower.com';
 
   static const String cheapSharkApiBaseUrl =
       'https://www.cheapshark.com/api/1.0';
@@ -53,4 +51,19 @@ abstract final class StorageKeys {
   static const String cart = '${prefix}cart';
   static const String owned = '${prefix}owned';
   static const String linkedAccounts = '${prefix}linked_accounts';
+
+  /// Snapshot katalog live; terpisah dari Backup JSON schema v1.
+  static const String catalogCache = '${prefix}cache.catalog.v1';
+  static const String cheapSharkStores = '${prefix}cache.cheapshark_stores.v1';
+  static const String exchangeRate = '${prefix}cache.exchange_rate.v1';
+}
+
+/// Batas cache jaringan dan nilai fallback yang aman.
+abstract final class CatalogSyncConfig {
+  static const Duration requestTimeout = Duration(seconds: 12);
+  static const Duration rateCacheTtl = Duration(hours: 12);
+  static const Duration storeCacheTtl = Duration(hours: 24);
+
+  /// Hanya dipakai sebagai estimasi bila offline dan belum ada cache kurs.
+  static const double fallbackUsdToIdr = 16000;
 }

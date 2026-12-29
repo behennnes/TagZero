@@ -4,7 +4,7 @@
 
 Aplikasi Android agregator promo game gratis dan diskon lintas platform yang dibangun dengan **Flutter**. Dirancang dengan antarmuka minimalis berfokus pada keterbacaan , penyimpanan lokal, dan backup portabel tanpa bergantung pada server backend pribadi.
 
-> **Status pengembangan:** Tahap Bagian 1-3 (`1.0.0+1`) selesai dan build APK `arm64-v8a` berjalan di GitHub Actions. Katalog promo saat ini masih memakai **seed data lokal**; integrasi API live dijadwalkan pada tahap berikutnya.
+> **Status pengembangan:** Tahap 1-4A (`1.0.0+1`) selesai dan build APK `arm64-v8a` berjalan di GitHub Actions. Katalog memakai API live GamerPower, CheapShark, Frankfurter, dan Epic Games Store dengan cache lokal serta fallback katalog cadangan saat offline.
 
 ## Prinsip Desain
 
@@ -12,11 +12,11 @@ Aplikasi Android agregator promo game gratis dan diskon lintas platform yang dib
 - **Struktur bersih:** Rasio thumbnail `16:9`, border tipis (*hairline* `1px`), angka *tabular*, tanpa gradasi, shadow berat, maupun emoji UI.
 - **Lokal terlebih dahulu:** Worker dijalankan secara lokal di Flutter, notifikasi bersifat *in-app*, dan data pengguna tersimpan langsung di perangkat.
 
-## Fitur Saat Ini (Bagian 1-3)
+## Fitur Saat Ini (Bagian 1-4A)
 
 | Bagian | Cakupan Fitur |
 | --- | --- |
-| **Katalog** | Switch `Gratis \| Diskon`, pencarian judul/toko + mode `Persis`, filter platform (`PC`, `Android`, `iOS`, `Console`), filter lengkap, preset filter tersimpan, pengurutan, keranjang lokal, salin tautan, dan menu bagikan |
+| **Katalog** | Data live GamerPower, CheapShark, Epic Games Store, dan kurs USD/IDR Frankfurter; cache offline, pull-to-refresh, cover art 16:9, switch `Gratis \| Diskon`, pencarian judul/toko + mode `Persis`, filter platform (`PC`, `Android`, `iOS`, `Console`), filter lengkap, preset filter tersimpan, pengurutan, keranjang lokal, salin tautan, dan menu bagikan |
 | **Akun** | Ringkasan jumlah `Wishlist`, `Keranjang`, dan `Koleksi`, serta pencatatan metadata akun tertaut (provider, label, waktu tertaut) secara manual |
 | **Pengaturan** | Pengalih tema gelap/terang, atribusi sumber data, serta ekspor/impor **Backup JSON** (`schema v1`, maks. `2 MB`, mode `Merge` atau `Replace`) via `FileProvider` |
 
@@ -31,9 +31,9 @@ Kunci API, token autentikasi, dan password **tidak pernah** dimasukkan ke file b
 ├── android/                 # Konfigurasi native Android, MainActivity.kt, dan FileProvider
 ├── lib/
 │   ├── core/                # Palet warna, tema, dan formatter
-│   ├── data/                # Katalog seed lokal
-│   ├── models/              # Model katalog, filter, preset, dan data pengguna
-│   ├── services/            # Codec & picker backup JSON, parser, launcher, bridge native
+│   ├── data/                # Katalog cadangan lokal
+│   ├── models/              # Model katalog, sumber promo, filter, preset, dan data pengguna
+│   ├── services/            # Client API live, cache katalog, backup JSON, parser, launcher, bridge native
 │   ├── state/               # Controller dan scope state aplikasi
 │   └── ui/                  # Halaman Katalog, Akun, Pengaturan, sheet, dan widget
 ├── test/                    # Unit test dan widget test

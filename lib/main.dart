@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'core/constants.dart';
@@ -10,6 +12,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final controller = await AppController.load();
   runApp(TagZeroApp(controller: controller));
+  unawaited(controller.refreshCatalog());
 }
 
 class TagZeroApp extends StatelessWidget {

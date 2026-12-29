@@ -6,6 +6,8 @@ import '../core/formatters.dart';
 import '../models/catalog_item.dart';
 import '../models/filter_preset.dart';
 import '../models/filter_state.dart';
+import '../services/api/api_support.dart';
+import '../services/catalog_repository.dart';
 import '../state/app_controller.dart';
 import '../state/app_scope.dart';
 import 'widgets/cart_sheet.dart';
@@ -137,428 +139,459 @@ class _CatalogPageState extends State<CatalogPage> {
     final page = controller.safePage;
     final items = controller.pagedItems;
 
-    return CustomScrollView(
-      key: const Key('catalog-scroll'),
-      controller: _scrollController,
-      slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                // Baris merek + keranjang.
-                Row(
-                  children: <Widget>[
-                    const BrandMark(size: 28),
-                    const SizedBox(width: 10),
-                    Text(
-                      'TagZero',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const Spacer(),
-                    AppButton(
-                      key: const Key('cart-button'),
-                      label: controller.cart.isEmpty
-                          ? 'Keranjang'
-                          : 'Keranjang ${controller.cart.length}',
-                      icon: Icons.shopping_cart_outlined,
-                      compact: true,
-                      onPressed: () => showCartSheet(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                // Segmented switch Gratis | Diskon.
-                Container(
-                  height: 40,
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    color: palette.surface,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: palette.border, width: 1),
-                  ),
-                  child: Row(
+    return RefreshIndicator(
+      key: const Key('catalog-refresh'),
+      onRefresh: controller.refreshCatalog,
+      color: palette.action,
+      backgroundColor: palette.surface,
+      child: CustomScrollView(
+        key: const Key('catalog-scroll'),
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: <Widget>[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  // Baris merek + keranjang.
+                  Row(
                     children: <Widget>[
-                      for (final category in PromoCategory.values)
-                        Expanded(
-                          child: _SegmentButton(
-                            key: Key('segment-${category.id}'),
-                            label: category.label,
-                            selected: controller.category == category,
-                            onTap: () => controller.setCategory(category),
-                          ),
-                        ),
+                      const BrandMark(size: 28),
+                      const SizedBox(width: 10),
+                      Text(
+                        'TagZero',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
+                            ),
+                      ),
+                      const Spacer(),
+                      AppButton(
+                        key: const Key('cart-button'),
+                        label: controller.cart.isEmpty
+                            ? 'Keranjang'
+                            : 'Keranjang ${controller.cart.length}',
+                        icon: Icons.shopping_cart_outlined,
+                        compact: true,
+                        onPressed: () => showCartSheet(context),
+                      ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 8),
-                // Baris preset (satu baris, scroll horizontal).
-                if (controller.presets.isNotEmpty)
-                  SizedBox(
-                    height: 36,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: controller.presets.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (itemContext, index) {
-                        final preset = controller.presets[index];
-                        final active =
-                            controller.category == preset.category &&
-                            controller.currentFilter == preset.filterState &&
-                            controller.currentSort == preset.sortOption;
-                        return Semantics(
-                          hint: 'Tekan lama untuk menghapus preset',
-                          child: AppChip(
-                            key: Key('preset-${preset.id}'),
-                            label: preset.name,
-                            selected: active,
-                            onTap: () => controller.applyPreset(preset.id),
-                            onLongPress: () => _confirmDeletePreset(
-                              context,
-                              controller,
-                              preset,
+                  const SizedBox(height: 8),
+                  // Segmented switch Gratis | Diskon.
+                  Container(
+                    height: 40,
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: palette.border, width: 1),
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        for (final category in PromoCategory.values)
+                          Expanded(
+                            child: _SegmentButton(
+                              key: Key('segment-${category.id}'),
+                              label: category.label,
+                              selected: controller.category == category,
+                              onTap: () => controller.setCategory(category),
                             ),
                           ),
-                        );
-                      },
+                      ],
                     ),
                   ),
-                if (controller.hasActiveFilter) ...<Widget>[
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: AppButton(
-                      key: const Key('save-filter-button'),
-                      label: 'Simpan Filter',
-                      icon: Icons.bookmark_add_outlined,
-                      compact: true,
-                      onPressed: () =>
-                          _showSavePresetDialog(context, controller),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                // Pencarian + toggle Persis.
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Container(
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: palette.surface,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: palette.border, width: 1),
-                        ),
-                        child: Row(
-                          children: <Widget>[
-                            const SizedBox(width: 10),
-                            Icon(
-                              Icons.search_rounded,
-                              size: 18,
-                              color: palette.textSecondary,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: TextField(
-                                key: const Key('search-field'),
-                                controller: _searchController,
-                                onChanged: (value) {
-                                  final current = AppScope.read(context);
-                                  if (current.currentFilter.query != value) {
-                                    current.setQuery(value);
-                                  }
-                                },
-                                textInputAction: TextInputAction.search,
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontFamily: AppTheme.uiFont,
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: palette.textPrimary,
-                                ),
-                                decoration: InputDecoration(
-                                  isDense: true,
-                                  filled: false,
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    vertical: 11,
-                                  ),
-                                  hintText: 'Cari judul atau toko',
-                                  hintStyle: TextStyle(
-                                    fontFamily: AppTheme.uiFont,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w400,
-                                    color: palette.textSecondary,
-                                  ),
-                                ),
+                  const SizedBox(height: 8),
+                  // Baris preset (satu baris, scroll horizontal).
+                  if (controller.presets.isNotEmpty)
+                    SizedBox(
+                      height: 36,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: controller.presets.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (itemContext, index) {
+                          final preset = controller.presets[index];
+                          final active =
+                              controller.category == preset.category &&
+                              controller.currentFilter == preset.filterState &&
+                              controller.currentSort == preset.sortOption;
+                          return Semantics(
+                            hint: 'Tekan lama untuk menghapus preset',
+                            child: AppChip(
+                              key: Key('preset-${preset.id}'),
+                              label: preset.name,
+                              selected: active,
+                              onTap: () => controller.applyPreset(preset.id),
+                              onLongPress: () => _confirmDeletePreset(
+                                context,
+                                controller,
+                                preset,
                               ),
                             ),
-                            if (_searchController.text.isNotEmpty)
-                              Semantics(
-                                button: true,
-                                label: 'Hapus pencarian',
-                                child: GestureDetector(
-                                  key: const Key('search-clear'),
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () {
-                                    _searchController.clear();
-                                    AppScope.read(context).setQuery('');
+                          );
+                        },
+                      ),
+                    ),
+                  if (controller.hasActiveFilter) ...<Widget>[
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: AppButton(
+                        key: const Key('save-filter-button'),
+                        label: 'Simpan Filter',
+                        icon: Icons.bookmark_add_outlined,
+                        compact: true,
+                        onPressed: () =>
+                            _showSavePresetDialog(context, controller),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  // Pencarian + toggle Persis.
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Container(
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: palette.surface,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: palette.border, width: 1),
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              const SizedBox(width: 10),
+                              Icon(
+                                Icons.search_rounded,
+                                size: 18,
+                                color: palette.textSecondary,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: TextField(
+                                  key: const Key('search-field'),
+                                  controller: _searchController,
+                                  onChanged: (value) {
+                                    final current = AppScope.read(context);
+                                    if (current.currentFilter.query != value) {
+                                      current.setQuery(value);
+                                    }
                                   },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
+                                  textInputAction: TextInputAction.search,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontFamily: AppTheme.uiFont,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: palette.textPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    filled: false,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      vertical: 11,
                                     ),
-                                    child: Icon(
-                                      Icons.close_rounded,
-                                      size: 16,
+                                    hintText: 'Cari judul atau toko',
+                                    hintStyle: TextStyle(
+                                      fontFamily: AppTheme.uiFont,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w400,
                                       color: palette.textSecondary,
                                     ),
                                   ),
                                 ),
                               ),
-                            Tooltip(
-                              message: 'Persis: cocokkan kata utuh',
-                              child: Semantics(
-                                button: true,
-                                selected: filter.exact,
-                                label: 'Persis',
-                                child: Padding(
-                                  padding: const EdgeInsets.only(right: 6),
-                                  child: Material(
-                                    color: filter.exact
-                                        ? palette.accentFree.withValues(
-                                            alpha: 0.16,
-                                          )
-                                        : Colors.transparent,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(4),
-                                      side: BorderSide(
-                                        color: filter.exact
-                                            ? palette.accentFree.withValues(
-                                                alpha: 0.65,
-                                              )
-                                            : Colors.transparent,
-                                        width: 1,
+                              if (_searchController.text.isNotEmpty)
+                                Semantics(
+                                  button: true,
+                                  label: 'Hapus pencarian',
+                                  child: GestureDetector(
+                                    key: const Key('search-clear'),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      _searchController.clear();
+                                      AppScope.read(context).setQuery('');
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      child: Icon(
+                                        Icons.close_rounded,
+                                        size: 16,
+                                        color: palette.textSecondary,
                                       ),
                                     ),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: InkWell(
-                                      key: const Key('exact-toggle'),
-                                      onTap: () =>
-                                          controller.setExact(!filter.exact),
-                                      child: SizedBox(
-                                        width: 28,
-                                        height: 28,
-                                        child: Icon(
-                                          Icons.text_fields_rounded,
-                                          size: 16,
+                                  ),
+                                ),
+                              Tooltip(
+                                message: 'Persis: cocokkan kata utuh',
+                                child: Semantics(
+                                  button: true,
+                                  selected: filter.exact,
+                                  label: 'Persis',
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: Material(
+                                      color: filter.exact
+                                          ? palette.accentFree.withValues(
+                                              alpha: 0.16,
+                                            )
+                                          : Colors.transparent,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(4),
+                                        side: BorderSide(
                                           color: filter.exact
-                                              ? palette.accentFree
-                                              : palette.textSecondary,
+                                              ? palette.accentFree.withValues(
+                                                  alpha: 0.65,
+                                                )
+                                              : Colors.transparent,
+                                          width: 1,
+                                        ),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        key: const Key('exact-toggle'),
+                                        onTap: () =>
+                                            controller.setExact(!filter.exact),
+                                        child: SizedBox(
+                                          width: 28,
+                                          height: 28,
+                                          child: Icon(
+                                            Icons.text_fields_rounded,
+                                            size: 16,
+                                            color: filter.exact
+                                                ? palette.accentFree
+                                                : palette.textSecondary,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  // Chip platform (satu baris) + tombol Filter.
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: <Widget>[
+                              for (final platform in FilterOptions.platforms)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: AppChip(
+                                    key: Key('platform-chip-$platform'),
+                                    label: platform,
+                                    selected: filter.platforms.contains(
+                                      platform,
+                                    ),
+                                    onTap: () =>
+                                        controller.togglePlatform(platform),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      AppButton(
+                        key: const Key('filter-button'),
+                        label: controller.sheetFilterCount > 0
+                            ? 'Filter ${controller.sheetFilterCount}'
+                            : 'Filter',
+                        icon: Icons.tune_rounded,
+                        compact: true,
+                        variant: controller.sheetFilterCount > 0
+                            ? AppButtonVariant.primary
+                            : AppButtonVariant.secondary,
+                        onPressed: () => _openFilterSheet(context, controller),
+                      ),
+                    ],
+                  ),
+                  if (controller.hasAnyCatalogAdjustment) ...<Widget>[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 34,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: <Widget>[
+                            ..._buildActiveChips(context, controller, filter),
+                            AppChip(
+                              key: const Key('reset-all-chip'),
+                              label: 'Reset Semua',
+                              leading: Icons.restart_alt_rounded,
+                              dense: true,
+                              onTap: controller.resetAll,
                             ),
                           ],
                         ),
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 8),
-                // Chip platform (satu baris) + tombol Filter.
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: <Widget>[
-                            for (final platform in FilterOptions.platforms)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: AppChip(
-                                  key: Key('platform-chip-$platform'),
-                                  label: platform,
-                                  selected: filter.platforms.contains(platform),
-                                  onTap: () =>
-                                      controller.togglePlatform(platform),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    AppButton(
-                      key: const Key('filter-button'),
-                      label: controller.sheetFilterCount > 0
-                          ? 'Filter ${controller.sheetFilterCount}'
-                          : 'Filter',
-                      icon: Icons.tune_rounded,
-                      compact: true,
-                      variant: controller.sheetFilterCount > 0
-                          ? AppButtonVariant.primary
-                          : AppButtonVariant.secondary,
-                      onPressed: () => _openFilterSheet(context, controller),
-                    ),
-                  ],
-                ),
-                if (controller.hasAnyCatalogAdjustment) ...<Widget>[
                   const SizedBox(height: 8),
-                  SizedBox(
-                    height: 34,
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: <Widget>[
-                          ..._buildActiveChips(
-                            context,
-                            controller,
-                            filter,
-                          ),
-                          AppChip(
-                            key: const Key('reset-all-chip'),
-                            label: 'Reset Semua',
-                            leading: Icons.restart_alt_rounded,
-                            dense: true,
-                            onTap: controller.resetAll,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                Row(
-                  children: <Widget>[
-                    MonoText(
-                      '$total promo',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                    const Spacer(),
-                    AppButton(
-                      key: const Key('sort-button'),
-                      label: controller.currentSort.label,
-                      icon: Icons.swap_vert_rounded,
-                      compact: true,
-                      onPressed: () => _showSortSheet(context, controller),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (failure != null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              child: _FailurePanel(
-                failure: failure,
-                onRetry: controller.retryCatalog,
-              ),
-            ),
-          )
-        else if (total == 0)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              child: EmptyStatePanel(
-                key: const Key('empty-filter'),
-                icon: Icons.search_off_rounded,
-                title: 'Tidak ada promo yang cocok',
-                message:
-                    'Tidak ada promo ${controller.category.label.toLowerCase()} '
-                    'yang cocok dengan pencarian atau filter saat ini. '
-                    'Reset filter untuk melihat semua promo.',
-                actions: <Widget>[
-                  AppButton(
-                    key: const Key('empty-reset-button'),
-                    label: 'Reset Filter',
-                    icon: Icons.restart_alt_rounded,
-                    variant: AppButtonVariant.primary,
-                    onPressed: controller.resetAll,
-                  ),
-                ],
-              ),
-            ),
-          )
-        else ...<Widget>[
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate((context, index) {
-                final item = items[index];
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: PromoCard(key: ValueKey<String>('card-${item.id}'), item: item),
-                );
-              }, childCount: items.length),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              child: Column(
-                children: <Widget>[
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: <Widget>[
-                      _PageButton(
-                        key: const Key('page-prev'),
-                        icon: Icons.chevron_left_rounded,
-                        semanticLabel: 'Halaman sebelumnya',
-                        enabled: page > 0,
-                        onTap: () => _goToPage(controller, page - 1),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: MonoText(
-                          '${page + 1} / $totalPages',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: palette.textPrimary,
-                          ),
+                      MonoText(
+                        '$total promo',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textSecondary,
                         ),
                       ),
-                      _PageButton(
-                        key: const Key('page-next'),
-                        icon: Icons.chevron_right_rounded,
-                        semanticLabel: 'Halaman berikutnya',
-                        enabled: page < totalPages - 1,
-                        onTap: () => _goToPage(controller, page + 1),
+                      const Spacer(),
+                      AppButton(
+                        key: const Key('sort-button'),
+                        label: controller.currentSort.label,
+                        icon: Icons.swap_vert_rounded,
+                        compact: true,
+                        onPressed: () => _showSortSheet(context, controller),
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    '${AppController.pageSize} promo per halaman',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontSize: 11.5,
-                    ),
-                  ),
+                  _CatalogSyncStrip(controller: controller),
                 ],
               ),
             ),
           ),
+          if (failure == null && controller.isOffline)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: _OfflineBanner(controller: controller),
+              ),
+            )
+          else if (failure == null && _hasPartialIssues(controller))
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: _SourceIssuePanel(controller: controller),
+              ),
+            ),
+          if (failure != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                child: _FailurePanel(
+                  failure: failure,
+                  onRetry: controller.retryCatalog,
+                ),
+              ),
+            )
+          else if (total == 0)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                child: EmptyStatePanel(
+                  key: const Key('empty-filter'),
+                  icon: Icons.search_off_rounded,
+                  title: 'Tidak ada promo yang cocok',
+                  message:
+                      'Tidak ada promo ${controller.category.label.toLowerCase()} '
+                      'yang cocok dengan pencarian atau filter saat ini. '
+                      'Reset filter untuk melihat semua promo.',
+                  actions: <Widget>[
+                    AppButton(
+                      key: const Key('empty-reset-button'),
+                      label: 'Reset Filter',
+                      icon: Icons.restart_alt_rounded,
+                      variant: AppButtonVariant.primary,
+                      onPressed: controller.resetAll,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else ...<Widget>[
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final item = items[index];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: PromoCard(
+                      key: ValueKey<String>('card-${item.id}'),
+                      item: item,
+                    ),
+                  );
+                }, childCount: items.length),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                child: Column(
+                  children: <Widget>[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        _PageButton(
+                          key: const Key('page-prev'),
+                          icon: Icons.chevron_left_rounded,
+                          semanticLabel: 'Halaman sebelumnya',
+                          enabled: page > 0,
+                          onTap: () => _goToPage(controller, page - 1),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: MonoText(
+                            '${page + 1} / $totalPages',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                        _PageButton(
+                          key: const Key('page-next'),
+                          icon: Icons.chevron_right_rounded,
+                          semanticLabel: 'Halaman berikutnya',
+                          enabled: page < totalPages - 1,
+                          onTap: () => _goToPage(controller, page + 1),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${AppController.pageSize} promo per halaman',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
-      ],
+      ),
+    );
+  }
+
+  bool _hasPartialIssues(AppController controller) {
+    return controller.sourceStatuses.any(
+      (status) =>
+          !status.source.optional && status.state != SourceSyncState.updated,
     );
   }
 
@@ -640,8 +673,9 @@ class _CatalogPageState extends State<CatalogPage> {
         chip(
           key: const Key('active-discount'),
           label: 'Diskon ≥ ${filter.minDiscountPercent}%',
-          onDeleted: () =>
-              controller.applyFilterState(filter.copyWith(minDiscountPercent: 0)),
+          onDeleted: () => controller.applyFilterState(
+            filter.copyWith(minDiscountPercent: 0),
+          ),
         ),
       );
     }
@@ -768,12 +802,283 @@ class _PageButton extends StatelessWidget {
             child: Icon(
               icon,
               size: 22,
-              color: enabled
-                  ? foreground
-                  : foreground.withValues(alpha: 0.4),
+              color: enabled ? foreground : foreground.withValues(alpha: 0.4),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _CatalogSyncStrip extends StatelessWidget {
+  const _CatalogSyncStrip({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final rate = controller.usdIdrRate;
+    final lastSync = controller.lastSyncUtc;
+    final rateStatus = rate.isFallback
+        ? 'estimasi'
+        : rate.isStale
+        ? 'tersimpan ${Formatters.dateWib(rate.updatedAtUtc)}'
+        : Formatters.dateWib(rate.updatedAtUtc);
+    return Container(
+      key: const Key('catalog-sync-strip'),
+      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: palette.border, width: 1),
+      ),
+      child: Column(
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(
+                Icons.schedule_rounded,
+                size: 15,
+                color: palette.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  lastSync == null
+                      ? 'Belum pernah sinkron'
+                      : 'Sinkron ${Formatters.dateTimeWib(lastSync)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: AppTheme.uiFont,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+              AppButton(
+                key: const Key('catalog-refresh-button'),
+                label: controller.isRefreshing ? 'Memuat' : 'Perbarui',
+                icon: Icons.refresh_rounded,
+                compact: true,
+                onPressed: controller.isRefreshing
+                    ? null
+                    : controller.refreshCatalog,
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Row(
+            children: <Widget>[
+              Icon(
+                Icons.currency_exchange_rounded,
+                size: 14,
+                color: palette.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: MonoText(
+                  'USD/IDR ${Formatters.rupiah(rate.rate.round())}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  rateStatus,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: AppTheme.uiFont,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OfflineBanner extends StatelessWidget {
+  const _OfflineBanner({required this.controller});
+
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final textTheme = Theme.of(context).textTheme;
+    final usingSeed = controller.usingAnySeed;
+    final lastSync = controller.lastSyncUtc;
+    final title = usingSeed
+        ? 'Mode offline · menampilkan katalog cadangan'
+        : 'Mode offline · menampilkan data tersimpan';
+    final detail = usingSeed
+        ? 'Data live belum tersedia. Katalog cadangan tetap bisa dijelajahi.'
+        : lastSync == null
+        ? 'Data tersimpan tetap bisa dijelajahi.'
+        : 'Data terakhir: ${Formatters.dateTimeWib(lastSync)}.';
+    return FlatCard(
+      key: const Key('offline-banner'),
+      padding: const EdgeInsets.all(12),
+      borderColor: palette.accentUrgent.withValues(alpha: 0.45),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(
+                Icons.wifi_off_rounded,
+                size: 17,
+                color: palette.accentUrgent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      style: textTheme.titleMedium?.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      detail,
+                      style: textTheme.bodySmall?.copyWith(fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          AppButton(
+            key: const Key('sync-retry-button'),
+            label: 'Coba lagi',
+            icon: Icons.refresh_rounded,
+            compact: true,
+            onPressed: controller.isRefreshing
+                ? null
+                : controller.refreshCatalog,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceIssuePanel extends StatelessWidget {
+  const _SourceIssuePanel({required this.controller});
+
+  final AppController controller;
+
+  String _message(SourceSyncStatus status) {
+    final label = status.source.label;
+    final usesSeed = status.source.category == PromoCategory.free
+        ? controller.usingSeedFree
+        : controller.usingSeedSale;
+    final fallback = usesSeed
+        ? 'katalog cadangan ditampilkan'
+        : 'data tersimpan tetap ditampilkan';
+    final error = status.error;
+    switch (error?.kind) {
+      case ApiFailureKind.rateLimited:
+        final retry = error?.retryAfter;
+        return retry == null
+            ? '$label meminta jeda · coba lagi sebentar'
+            : '$label meminta jeda · coba lagi dalam '
+                  '${Formatters.waitDuration(retry)}';
+      case ApiFailureKind.timeout:
+        return '$label tidak merespons · $fallback';
+      case ApiFailureKind.network:
+      case ApiFailureKind.http:
+      case ApiFailureKind.invalidResponse:
+      case null:
+        return '$label belum dapat diperbarui · $fallback';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final issues = controller.sourceStatuses
+        .where(
+          (status) =>
+              !status.source.optional &&
+              status.state != SourceSyncState.updated,
+        )
+        .toList(growable: false);
+    if (issues.isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: const Key('source-issue-panel'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: palette.border, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            'Pembaruan sebagian',
+            style: TextStyle(
+              fontFamily: AppTheme.uiFont,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
+              color: palette.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          for (var index = 0; index < issues.length; index++) ...<Widget>[
+            if (index > 0) const SizedBox(height: 5),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.info_outline_rounded,
+                    size: 14,
+                    color: palette.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    _message(issues[index]),
+                    style: TextStyle(
+                      fontFamily: AppTheme.uiFont,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      height: 1.3,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -832,9 +1137,7 @@ class _FailurePanel extends StatelessWidget {
         final isTimeout = failure.kind == CatalogFailureKind.timeout;
         return EmptyStatePanel(
           key: Key(isTimeout ? 'failure-timeout' : 'failure-offline'),
-          icon: isTimeout
-              ? Icons.timer_off_outlined
-              : Icons.wifi_off_rounded,
+          icon: isTimeout ? Icons.timer_off_outlined : Icons.wifi_off_rounded,
           title: isTimeout ? 'Koneksi waktu habis' : 'Kamu sedang offline',
           message: failure.message,
           detail: staleLine,
@@ -870,7 +1173,8 @@ class _SortSheet extends StatelessWidget {
         children: <Widget>[
           SheetHeader(
             title: 'Urutkan',
-            subtitle: '12 pilihan urutan untuk tab ${controller.category.label}.',
+            subtitle:
+                '12 pilihan urutan untuk tab ${controller.category.label}.',
           ),
           Flexible(
             fit: FlexFit.loose,

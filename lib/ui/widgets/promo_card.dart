@@ -17,10 +17,38 @@ class PromoThumbnail extends StatelessWidget {
 
   static const Color _backdrop = Color(0xB30F1115);
   static const Color _backdropForeground = Color(0xFFE6E9EF);
+  static const Color _placeholderBackground = Color(0xFF1D212B);
+
+  int _cacheWidth(BuildContext context) {
+    final width =
+        MediaQuery.sizeOf(context).width *
+        MediaQuery.devicePixelRatioOf(context);
+    return width.round().clamp(320, 960);
+  }
+
+  Widget _placeholder() {
+    return ColoredBox(
+      color: _placeholderBackground,
+      child: Center(
+        child: Text(
+          item.monogram,
+          style: TextStyle(
+            fontFamily: AppTheme.uiFont,
+            fontSize: 64,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 2,
+            color: _backdropForeground.withValues(alpha: 0.38),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final imageUrl = item.imageUrl;
+    final canLoadImage = imageUrl != null && imageUrl.startsWith('https://');
     final urgent = Formatters.isUrgent(item.endsAtUtc, DateTime.now().toUtc());
     final badgeText = item.isGiveaway
         ? 'GRATIS'
@@ -38,25 +66,26 @@ class PromoThumbnail extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: palette.surfaceElevated,
-          border: Border(
-            bottom: BorderSide(color: palette.border, width: 1),
-          ),
+          border: Border(bottom: BorderSide(color: palette.border, width: 1)),
         ),
         child: Stack(
           children: <Widget>[
             Positioned.fill(
-              child: Center(
-                child: Text(
-                  item.monogram,
-                  style: TextStyle(
-                    fontFamily: AppTheme.uiFont,
-                    fontSize: 64,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 2,
-                    color: palette.textSecondary.withValues(alpha: 0.22),
-                  ),
-                ),
-              ),
+              child: canLoadImage
+                  ? Image.network(
+                      imageUrl,
+                      fit: BoxFit.cover,
+                      cacheWidth: _cacheWidth(context),
+                      gaplessPlayback: true,
+                      frameBuilder: (_, child, frame, wasSynchronouslyLoaded) {
+                        if (wasSynchronouslyLoaded || frame != null) {
+                          return child;
+                        }
+                        return _placeholder();
+                      },
+                      errorBuilder: (_, _, _) => _placeholder(),
+                    )
+                  : _placeholder(),
             ),
             Positioned(
               left: 10,
@@ -717,10 +746,7 @@ class _DetailRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SizedBox(
-            width: 92,
-            child: Text(label, style: textTheme.bodySmall),
-          ),
+          SizedBox(width: 92, child: Text(label, style: textTheme.bodySmall)),
           Expanded(
             child: Text(
               value,
