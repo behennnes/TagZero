@@ -1,14 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Wajib berada di src/main agar berlaku untuk build release. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!--
-        Khusus APK sideload/rilis langsung: dipakai fitur opt-in "Pindai Game
-        di Perangkat" untuk membaca aplikasi berkategori game. Jika kelak
-        didistribusikan lewat Google Play, izin ini harus diganti dengan
-        deklarasi <queries> yang sempit atau mengikuti kebijakan Play.
-    -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-
     <application
         android:name="${applicationName}"
         android:label="TagZero"
@@ -56,9 +48,7 @@
 
     <!--
         Android 11+ package visibility. Daftar intent yang boleh diperiksa
-        sebelum membuka tautan promo / deep link dari aplikasi. Pemindaian
-        game memakai QUERY_ALL_PACKAGES di atas dan hanya untuk distribusi
-        APK langsung/sideload.
+        sebelum membuka tautan promo / deep link dari aplikasi.
     -->
     <queries>
         <intent>

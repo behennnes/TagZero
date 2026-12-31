@@ -1,9 +1,12 @@
 import 'catalog_item.dart';
+import 'store_platform.dart';
 
 const Object _unset = Object();
 
 /// Opsi yang tersedia untuk filter lokal.
 abstract final class FilterOptions {
+  /// Filter OS lama tetap dihormati untuk preset/backup, tetapi baris chip
+  /// utama katalog sekarang memakai platform toko.
   static const List<String> platforms = <String>[
     'PC',
     'Android',
@@ -33,6 +36,18 @@ abstract final class FilterOptions {
     'Green Man Gaming',
     'itch.io',
   ];
+  static const List<String> allStores = <String>[
+    'Steam',
+    'Epic Games Store',
+    'GOG',
+    'itch.io',
+    'Google Play',
+    'Prime Gaming',
+    'Humble Store',
+    'Fanatical',
+    'Green Man Gaming',
+  ];
+  static const List<BookmarkPlatform> storePlatforms = BookmarkPlatform.values;
   static const List<int> discountSteps = <int>[25, 50, 75, 90];
   static const List<int> ratingSteps = <int>[70, 80, 90];
   static const List<int> reviewSteps = <int>[50, 100, 500];
@@ -71,11 +86,16 @@ enum SortOption {
 
   static SortOption defaultFor(PromoCategory category) =>
       category == PromoCategory.free ? newest : discountDesc;
+
+  static const SortOption unifiedDefault = newest;
 }
 
-/// Filter lengkap untuk satu kategori (Gratis atau Diskon).
+/// Filter lengkap untuk katalog terpadu.
 ///
-/// Objek ini immutable. Pengubahan selalu lewat [copyWith] atau [reset].
+/// `selectedTypes` kosong berarti chip "Semua" (gratis + diskon aktif); isi
+/// `{free}`, `{sale}`, atau keduanya untuk memilih kombinasi chip tipe.
+/// `platforms` adalah filter OS lama yang tetap dihormati untuk preset/backup.
+/// `storePlatform` adalah chip platform toko utama.
 class FilterState {
   FilterState({
     this.query = '',
@@ -83,13 +103,16 @@ class FilterState {
     Set<String> platforms = const <String>{},
     Set<String> stores = const <String>{},
     Set<String> promoTypes = const <String>{},
+    Set<PromoCategory> selectedTypes = const <PromoCategory>{},
+    this.storePlatform,
     this.minDiscountPercent = 0,
     this.minRatingPercent = 0,
     this.minReviews = 0,
     this.maxPriceIdr,
   }) : platforms = Set<String>.unmodifiable(platforms),
        stores = Set<String>.unmodifiable(stores),
-       promoTypes = Set<String>.unmodifiable(promoTypes);
+       promoTypes = Set<String>.unmodifiable(promoTypes),
+       selectedTypes = Set<PromoCategory>.unmodifiable(selectedTypes);
 
   factory FilterState.empty() => FilterState();
 
@@ -115,12 +138,29 @@ class FilterState {
         ? int.tryParse(rawMax)?.clamp(0, 1 << 30)
         : null;
     final query = json['query'];
+    final types = <PromoCategory>{};
+    final rawTypes = json['selectedTypes'];
+    if (rawTypes is List) {
+      for (final value in rawTypes) {
+        final parsed = PromoCategory.tryParse(value);
+        if (parsed != null) types.add(parsed);
+      }
+    }
+    final stores = readSet(json['stores'])
+        .map((store) => store.trim())
+        .where(FilterOptions.allStores.contains)
+        .toSet();
+    final platforms = readSet(json['platforms'])
+        .where(FilterOptions.platforms.contains)
+        .toSet();
     return FilterState(
       query: query is String ? query : '',
       exact: json['exact'] == true,
-      platforms: readSet(json['platforms']),
-      stores: readSet(json['stores']),
+      platforms: platforms,
+      stores: stores,
       promoTypes: readSet(json['promoTypes']),
+      selectedTypes: types,
+      storePlatform: BookmarkPlatform.tryParse(json['storePlatform']),
       minDiscountPercent: readInt(json['minDiscountPercent'], max: 100),
       minRatingPercent: readInt(json['minRatingPercent'], max: 100),
       minReviews: readInt(json['minReviews']),
@@ -133,6 +173,8 @@ class FilterState {
   final Set<String> platforms;
   final Set<String> stores;
   final Set<String> promoTypes;
+  final Set<PromoCategory> selectedTypes;
+  final BookmarkPlatform? storePlatform;
   final int minDiscountPercent;
   final int minRatingPercent;
   final int minReviews;
@@ -144,6 +186,8 @@ class FilterState {
     'platforms': platforms.toList()..sort(),
     'stores': stores.toList()..sort(),
     'promoTypes': promoTypes.toList()..sort(),
+    'selectedTypes': selectedTypes.map((type) => type.id).toList()..sort(),
+    'storePlatform': storePlatform?.name,
     'minDiscountPercent': minDiscountPercent,
     'minRatingPercent': minRatingPercent,
     'minReviews': minReviews,
@@ -156,6 +200,8 @@ class FilterState {
     Set<String>? platforms,
     Set<String>? stores,
     Set<String>? promoTypes,
+    Set<PromoCategory>? selectedTypes,
+    Object? storePlatform = _unset,
     int? minDiscountPercent,
     int? minRatingPercent,
     int? minReviews,
@@ -167,6 +213,10 @@ class FilterState {
       platforms: platforms ?? this.platforms,
       stores: stores ?? this.stores,
       promoTypes: promoTypes ?? this.promoTypes,
+      selectedTypes: selectedTypes ?? this.selectedTypes,
+      storePlatform: identical(storePlatform, _unset)
+          ? this.storePlatform
+          : storePlatform as BookmarkPlatform?,
       minDiscountPercent:
           (minDiscountPercent ?? this.minDiscountPercent).clamp(0, 100),
       minRatingPercent: (minRatingPercent ?? this.minRatingPercent).clamp(
@@ -194,14 +244,17 @@ class FilterState {
     maxPriceIdr: null,
   );
 
-  /// Jumlah filter sekunder yang aktif (badge tombol `Filter`), sesuai
-  /// kategori karena sebagian field hanya berlaku di salah satu tab.
-  int sheetActiveCount(PromoCategory category) {
+  /// Jumlah filter sekunder yang aktif (badge tombol `Filter`).
+  ///
+  /// Parameter [category] dipertahankan untuk kompatibilitas pemanggil lama;
+  /// bila diisi, filter khusus item diskon tidak dihitung untuk kategori gratis.
+  int sheetActiveCount([PromoCategory? category]) {
     var count = 0;
-    if (category == PromoCategory.sale && minDiscountPercent > 0) count++;
+    final includeSaleOnly = category != PromoCategory.free;
+    if (includeSaleOnly && minDiscountPercent > 0) count++;
     if (minRatingPercent > 0) count++;
     if (minReviews > 0) count++;
-    if (category == PromoCategory.sale && maxPriceIdr != null) count++;
+    if (includeSaleOnly && maxPriceIdr != null) count++;
     if (promoTypes.isNotEmpty) count++;
     if (stores.isNotEmpty) count++;
     return count;
@@ -209,12 +262,15 @@ class FilterState {
 
   bool get hasSearch => query.trim().isNotEmpty;
   bool get hasPlatforms => platforms.isNotEmpty;
+  bool get hasSelectedTypes => selectedTypes.isNotEmpty;
 
   /// Apakah ada filter aktif (dasar munculnya tombol `Simpan Filter`).
   bool get isActive =>
       hasSearch ||
       exact ||
       hasPlatforms ||
+      hasSelectedTypes ||
+      storePlatform != null ||
       stores.isNotEmpty ||
       promoTypes.isNotEmpty ||
       minDiscountPercent > 0 ||
@@ -243,18 +299,20 @@ class FilterState {
     return wanted.every(words.contains);
   }
 
-  bool matches(CatalogItem item, PromoCategory category) {
-    if (item.category != category) return false;
+  bool _matchesCommon(CatalogItem item) {
     if (!matchesQuery(item)) return false;
     if (platforms.isNotEmpty &&
         !item.platforms.any((platform) => platforms.contains(platform))) {
+      return false;
+    }
+    if (storePlatform != null && item.storePlatform != storePlatform) {
       return false;
     }
     if (stores.isNotEmpty && !stores.contains(item.store)) return false;
     if (promoTypes.isNotEmpty && !promoTypes.contains(item.promoType)) {
       return false;
     }
-    if (category == PromoCategory.sale &&
+    if (item.category == PromoCategory.sale &&
         minDiscountPercent > 0 &&
         item.discountPercent < minDiscountPercent) {
       return false;
@@ -268,12 +326,17 @@ class FilterState {
         (item.reviewCount == null || item.reviewCount! < minReviews)) {
       return false;
     }
-    if (category == PromoCategory.sale &&
-        maxPriceIdr != null &&
-        item.effectivePriceIdr > maxPriceIdr!) {
+    if (maxPriceIdr != null && item.effectivePriceIdr > maxPriceIdr!) {
       return false;
     }
     return true;
+  }
+
+  /// Filter lama per kategori (dipertahankan untuk kompatibilitas pengujian
+  /// dan pemanggilan data lama).
+  bool matches(CatalogItem item, PromoCategory category) {
+    if (item.category != category) return false;
+    return _matchesCommon(item);
   }
 
   List<CatalogItem> apply(
@@ -285,6 +348,33 @@ class FilterState {
         .where((item) => matches(item, category))
         .toList(growable: false);
     final sorted = result.toList();
+    sorted.sort((a, b) => compareItems(a, b, sort));
+    return sorted;
+  }
+
+  bool _matchesUnifiedKind(CatalogItem item) {
+    if (item.isRegularPrice) {
+      // Harga normal hanya muncul lewat pencarian pada mode Semua.
+      return selectedTypes.isEmpty && hasSearch;
+    }
+    if (item.category == PromoCategory.free) {
+      return selectedTypes.isEmpty ||
+          selectedTypes.contains(PromoCategory.free);
+    }
+    return selectedTypes.isEmpty || selectedTypes.contains(PromoCategory.sale);
+  }
+
+  bool matchesUnified(CatalogItem item) =>
+      _matchesUnifiedKind(item) && _matchesCommon(item);
+
+  List<CatalogItem> applyUnified(
+    List<CatalogItem> items,
+    SortOption sort,
+  ) {
+    final sorted = items
+        .where(matchesUnified)
+        .toList(growable: false)
+        .toList();
     sorted.sort((a, b) => compareItems(a, b, sort));
     return sorted;
   }
@@ -362,6 +452,9 @@ class FilterState {
         _setEquals(platforms, other.platforms) &&
         _setEquals(stores, other.stores) &&
         _setEquals(promoTypes, other.promoTypes) &&
+        _setEquals(selectedTypes.map((type) => type.id).toSet(),
+            other.selectedTypes.map((type) => type.id).toSet()) &&
+        storePlatform == other.storePlatform &&
         minDiscountPercent == other.minDiscountPercent &&
         minRatingPercent == other.minRatingPercent &&
         minReviews == other.minReviews &&
@@ -375,6 +468,8 @@ class FilterState {
     Object.hashAllUnordered(platforms),
     Object.hashAllUnordered(stores),
     Object.hashAllUnordered(promoTypes),
+    Object.hashAllUnordered(selectedTypes),
+    storePlatform,
     minDiscountPercent,
     minRatingPercent,
     minReviews,

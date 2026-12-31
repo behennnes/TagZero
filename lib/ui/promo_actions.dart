@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/formatters.dart';
 import '../models/catalog_item.dart';
+import '../services/ownership_matcher.dart';
 import '../services/native_bridge.dart';
 import '../state/app_scope.dart';
 import 'widgets/common.dart';
@@ -41,4 +42,40 @@ Future<void> openPromo(BuildContext context, CatalogItem item) async {
     'Tautan promo tidak dapat dibuka di browser.',
     error: true,
   );
+}
+
+
+/// Tandai/batalkan "Dimiliki" untuk koleksi manual, dengan aksi Urungkan.
+///
+/// Kepemilikan hasil sinkronisasi resmi tidak pernah dapat dihapus dari sini.
+void toggleOwnedWithUndo(BuildContext context, CatalogItem item) {
+  final controller = AppScope.read(context);
+  final ownership = controller.ownershipFor(item);
+  if (ownership != null &&
+      ownership.basis != OwnershipMatchBasis.manual) {
+    showAppSnackBar(
+      context,
+      'Game ini sudah dimiliki lewat library ${ownership.provider}.',
+    );
+    return;
+  }
+  final previous = controller.owned
+      .where((entry) => entry.itemId == item.id)
+      .firstOrNull;
+  final nowOwned = controller.toggleOwned(item);
+  if (nowOwned) {
+    showAppSnackBar(
+      context,
+      'Ditandai sebagai dimiliki.',
+      actionLabel: 'Urungkan',
+      onAction: () => controller.removeOwnedEntry(item.id),
+    );
+  } else if (previous != null) {
+    showAppSnackBar(
+      context,
+      'Tanda dimiliki dibatalkan.',
+      actionLabel: 'Urungkan',
+      onAction: () => controller.restoreOwned(previous),
+    );
+  }
 }

@@ -55,16 +55,23 @@ class StubAccountSyncService extends AccountSyncService {
   Future<AccountSyncRecord> sync(LinkedAccount account) => _delegate(account);
 }
 
-class FakeScanNativeBridge extends NativeBridge {
-  FakeScanNativeBridge({this.games = const <InstalledGame>[]});
-
-  List<InstalledGame> games;
-  int scanCalls = 0;
+class FakeNativeBridge extends NativeBridge {
+  final List<({String text, String? subject})> sharedTexts =
+      <({String text, String? subject})>[];
+  final List<({String json, String fileName})> sharedBackups =
+      <({String json, String fileName})>[];
 
   @override
-  Future<List<InstalledGame>> scanInstalledGames() async {
-    scanCalls++;
-    return games;
+  Future<void> shareText(String text, {String? subject}) async {
+    sharedTexts.add((text: text, subject: subject));
+  }
+
+  @override
+  Future<void> shareBackup({
+    required String json,
+    required String fileName,
+  }) async {
+    sharedBackups.add((json: json, fileName: fileName));
   }
 }
 

@@ -1,32 +1,8 @@
 import 'catalog_item.dart';
+import 'filter_state.dart';
+import 'store_platform.dart';
 
-/// Platform yang dapat dipilih sebagai filter di tab Bookmark.
-///
-/// Nama store pada katalog tidak selalu sama dengan label platform, misalnya
-/// `Epic Games Store` dipetakan ke `Epic Games`.
-enum BookmarkPlatform {
-  steam('Steam'),
-  epicGames('Epic Games'),
-  gog('GOG'),
-  itchIo('itch.io'),
-  googlePlay('Google Play');
-
-  const BookmarkPlatform(this.label);
-
-  final String label;
-
-  static BookmarkPlatform? fromStore(String store) {
-    final normalized = store.trim().toLowerCase();
-    return switch (normalized) {
-      'steam' => BookmarkPlatform.steam,
-      'epic games' || 'epic games store' => BookmarkPlatform.epicGames,
-      'gog' || 'gog.com' => BookmarkPlatform.gog,
-      'itch.io' || 'itch' => BookmarkPlatform.itchIo,
-      'google play' || 'google play store' => BookmarkPlatform.googlePlay,
-      _ => null,
-    };
-  }
-}
+export 'store_platform.dart';
 
 /// Snapshot promo yang disimpan sebagai bookmark.
 ///
@@ -158,12 +134,16 @@ class BookmarkEntry {
     if (steamAppId != null && steamAppId <= 0) {
       throw const FormatException('Bookmark: "steamAppId" tidak valid.');
     }
+    final store = requireText('store');
+    if (!FilterOptions.allStores.contains(store)) {
+      throw const FormatException('Bookmark: store tidak dikenal.');
+    }
 
     return BookmarkEntry(
       item: CatalogItem(
         id: requireText('itemId'),
         title: requireText('title'),
-        store: requireText('store'),
+        store: store,
         platforms: List<String>.unmodifiable(platforms),
         promoType: requireText('promoType'),
         category: category,

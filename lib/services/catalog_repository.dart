@@ -2,6 +2,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
+import '../models/catalog_item.dart';
 import '../models/promo_source.dart';
 import 'api/api_support.dart';
 import 'api/cheap_shark_client.dart';
@@ -242,6 +243,70 @@ class CatalogRepository {
       refreshedAtUtc: now,
       anyPrimarySuccess: anyPrimarySuccess,
     );
+  }
+
+  /// Pencarian live judul di CheapShark.
+  ///
+  /// `onSale: false` dipakai untuk menemukan harga normal, sedangkan
+  /// `onSale: true` dipakai saat chip Diskon aktif agar item di luar halaman
+  /// awal katalog tetap ditemukan.
+  Future<List<SourcePromo>> searchCheapSharkDeals(
+    String query, {
+    required bool onSale,
+  }) async {
+    final now = _clock().toUtc();
+    var stores = _cacheStore.readStores();
+    if (!stores.isFresh(now)) {
+      try {
+        final fetched = await _cheapShark.fetchStores();
+        stores = CachedStores(
+          stores: Map<String, String>.unmodifiable(fetched),
+          fetchedAtUtc: now,
+        );
+        await _cacheStore.writeStores(stores);
+      } on ApiException {
+        // Nama toko lama tetap dipakai; fallback parser memakai nama store
+        // dari respons atau "CheapShark" bila belum ada cache.
+      }
+    }
+    final page = await _cheapShark.fetchDeals(
+      stores: stores.stores,
+      pageNumber: 0,
+      pageSize: 30,
+      title: query.trim(),
+      onSale: onSale,
+    );
+    return page.items;
+  }
+
+  /// Pencarian harga normal (CheapShark `onSale=0`) yang dikonversi ke Rupiah
+  /// memakai kurs aktif. Tidak ditulis ke cache katalog utama.
+  Future<List<CatalogItem>> searchNormalPriceCatalog(
+    String query, {
+    required double usdToIdr,
+  }) async {
+    final promos = await searchCheapSharkDeals(query, onSale: false);
+    final result = <CatalogItem>[];
+    for (final promo in promos) {
+      final item = promo.toCatalogItem(usdToIdr: usdToIdr);
+      if (item.isRegularPrice) result.add(item);
+    }
+    return List<CatalogItem>.unmodifiable(result);
+  }
+
+  /// Pencarian promo diskon CheapShark (`onSale=1`) untuk melengkapi katalog
+  /// saat chip Diskon aktif. Tidak ditulis ke cache katalog utama.
+  Future<List<CatalogItem>> searchSaleCatalog(
+    String query, {
+    required double usdToIdr,
+  }) async {
+    final promos = await searchCheapSharkDeals(query, onSale: true);
+    final result = <CatalogItem>[];
+    for (final promo in promos) {
+      final item = promo.toCatalogItem(usdToIdr: usdToIdr);
+      if (item.isDiscountPromo) result.add(item);
+    }
+    return List<CatalogItem>.unmodifiable(result);
   }
 
   Future<_Captured<CheapSharkDealsPage>> _refreshCheapShark(

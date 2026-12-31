@@ -48,6 +48,7 @@ abstract final class Endpoints {
 abstract final class StorageKeys {
   static const String prefix = 'tagzero.';
   static const String themeMode = '${prefix}theme_mode';
+  static const String filterPromo = '${prefix}filters.promo';
   static const String filterFree = '${prefix}filters.free';
   static const String filterSale = '${prefix}filters.sale';
   static const String presets = '${prefix}presets';

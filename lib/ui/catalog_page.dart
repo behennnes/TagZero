@@ -6,6 +6,7 @@ import '../core/formatters.dart';
 import '../models/catalog_item.dart';
 import '../models/filter_preset.dart';
 import '../models/filter_state.dart';
+import '../models/store_platform.dart';
 import '../services/api/api_support.dart';
 import '../services/catalog_repository.dart';
 import '../state/app_controller.dart';
@@ -26,7 +27,6 @@ class _CatalogPageState extends State<CatalogPage> {
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   AppController? _controller;
-  PromoCategory? _lastCategory;
 
   @override
   void didChangeDependencies() {
@@ -36,7 +36,6 @@ class _CatalogPageState extends State<CatalogPage> {
       _controller?.removeListener(_onControllerChanged);
       _controller = controller;
       controller.addListener(_onControllerChanged);
-      _lastCategory = controller.category;
     }
     _syncSearchText(controller);
   }
@@ -53,10 +52,6 @@ class _CatalogPageState extends State<CatalogPage> {
     final controller = _controller;
     if (controller == null || !mounted) return;
     _syncSearchText(controller);
-    if (_lastCategory != controller.category) {
-      _lastCategory = controller.category;
-      if (_scrollController.hasClients) _scrollController.jumpTo(0);
-    }
   }
 
   void _syncSearchText(AppController controller) {
@@ -74,7 +69,6 @@ class _CatalogPageState extends State<CatalogPage> {
   ) async {
     final result = await showFilterSheet(
       context,
-      category: controller.category,
       initial: controller.currentFilter,
     );
     if (result == null || !context.mounted) return;
@@ -186,28 +180,42 @@ class _CatalogPageState extends State<CatalogPage> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  // Segmented switch Gratis | Diskon.
-                  Container(
-                    height: 40,
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      color: palette.surface,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: palette.border, width: 1),
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        for (final category in PromoCategory.values)
-                          Expanded(
-                            child: _SegmentButton(
-                              key: Key('segment-${category.id}'),
-                              label: category.label,
-                              selected: controller.category == category,
-                              onTap: () => controller.setCategory(category),
+                  // Baris chip tipe: Semua | Gratis | Diskon (bisa kombinasi).
+                  SizedBox(
+                    height: 36,
+                    child: SingleChildScrollView(
+                      key: const Key('promo-type-filter-list'),
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: <Widget>[
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: AppChip(
+                              key: const Key('type-chip-all'),
+                              label: 'Semua',
+                              selected: filter.selectedTypes.isEmpty,
+                              onTap: controller.clearPromoTypes,
                             ),
                           ),
-                      ],
+                          for (final type in PromoCategory.values)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: AppChip(
+                                key: Key('type-chip-${type.id}'),
+                                label: type.label,
+                                selected: filter.selectedTypes.contains(type),
+                                onTap: () => controller.togglePromoType(type),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    key: const Key('filter-row-separator'),
+                    height: 1,
+                    color: palette.border,
                   ),
                   const SizedBox(height: 8),
                   // Baris preset (satu baris, scroll horizontal).
@@ -221,7 +229,6 @@ class _CatalogPageState extends State<CatalogPage> {
                         itemBuilder: (itemContext, index) {
                           final preset = controller.presets[index];
                           final active =
-                              controller.category == preset.category &&
                               controller.currentFilter == preset.filterState &&
                               controller.currentSort == preset.sortOption;
                           return Semantics(
@@ -397,17 +404,28 @@ class _CatalogPageState extends State<CatalogPage> {
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: <Widget>[
-                              for (final platform in FilterOptions.platforms)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: AppChip(
+                                  key: const Key('platform-chip-all'),
+                                  label: 'Semua',
+                                  selected: filter.storePlatform == null,
+                                  onTap: () =>
+                                      controller.setStorePlatform(null),
+                                ),
+                              ),
+                              for (final platform in BookmarkPlatform.values)
                                 Padding(
                                   padding: const EdgeInsets.only(right: 8),
                                   child: AppChip(
-                                    key: Key('platform-chip-$platform'),
-                                    label: platform,
-                                    selected: filter.platforms.contains(
-                                      platform,
+                                    key: Key(
+                                      'platform-chip-${platform.name}',
                                     ),
+                                    label: platform.label,
+                                    selected:
+                                        filter.storePlatform == platform,
                                     onTap: () =>
-                                        controller.togglePlatform(platform),
+                                        controller.setStorePlatform(platform),
                                   ),
                                 ),
                             ],
@@ -461,7 +479,26 @@ class _CatalogPageState extends State<CatalogPage> {
                           color: palette.textSecondary,
                         ),
                       ),
-                      const Spacer(),
+                      if (controller.isSearchingNormalPrices ||
+                          controller.isSearchingSalePrices) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            controller.isSearchingSalePrices
+                                ? 'Mencari harga diskon…'
+                                : 'Mencari harga normal…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: AppTheme.uiFont,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ] else
+                        const Spacer(),
                       AppButton(
                         key: const Key('sort-button'),
                         label: controller.currentSort.label,
@@ -471,8 +508,20 @@ class _CatalogPageState extends State<CatalogPage> {
                       ),
                     ],
                   ),
+                  if (controller.normalPriceSearchError != null) ...<Widget>[
+                    const SizedBox(height: 6),
+                    Text(
+                      controller.normalPriceSearchError!,
+                      key: const Key('normal-search-error'),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 11.5,
+                        color: palette.accentUrgent,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   _CatalogSyncStrip(controller: controller),
+
                 ],
               ),
             ),
@@ -510,9 +559,8 @@ class _CatalogPageState extends State<CatalogPage> {
                   icon: Icons.search_off_rounded,
                   title: 'Tidak ada promo yang cocok',
                   message:
-                      'Tidak ada promo ${controller.category.label.toLowerCase()} '
-                      'yang cocok dengan pencarian atau filter saat ini. '
-                      'Reset filter untuk melihat semua promo.',
+                      'Tidak ada promo yang cocok dengan pencarian atau filter '
+                      'saat ini. Reset filter untuk melihat semua promo.',
                   actions: <Widget>[
                     AppButton(
                       key: const Key('empty-reset-button'),
@@ -650,6 +698,31 @@ class _CatalogPageState extends State<CatalogPage> {
         ),
       );
     }
+    if (filter.selectedTypes.isNotEmpty) {
+      final labels = filter.selectedTypes
+          .map(
+            (type) => type == PromoCategory.free ? 'Gratis' : 'Diskon',
+          )
+          .toList()
+        ..sort();
+      chips.add(
+        chip(
+          key: const Key('active-promo-types'),
+          label: 'Tipe: ${labels.join(' + ')}',
+          onDeleted: controller.clearPromoTypes,
+        ),
+      );
+    }
+    final storePlatform = filter.storePlatform;
+    if (storePlatform != null) {
+      chips.add(
+        chip(
+          key: const Key('active-store-platform'),
+          label: 'Platform: ${storePlatform.label}',
+          onDeleted: () => controller.setStorePlatform(null),
+        ),
+      );
+    }
     for (final type in filter.promoTypes.toList()..sort()) {
       chips.add(
         chip(
@@ -729,43 +802,6 @@ class _CatalogPageState extends State<CatalogPage> {
     final next = Set<String>.of(source);
     next.remove(value);
     return next;
-  }
-}
-
-class _SegmentButton extends StatelessWidget {
-  const _SegmentButton({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Material(
-      color: selected ? palette.action : Colors.transparent,
-      borderRadius: BorderRadius.circular(5),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontFamily: AppTheme.uiFont,
-              fontSize: 13.5,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-              color: selected ? palette.onAction : palette.textSecondary,
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -1177,8 +1213,7 @@ class _SortSheet extends StatelessWidget {
         children: <Widget>[
           SheetHeader(
             title: 'Urutkan',
-            subtitle:
-                '12 pilihan urutan untuk tab ${controller.category.label}.',
+            subtitle: '12 pilihan urutan untuk katalog promo.',
           ),
           Flexible(
             fit: FlexFit.loose,

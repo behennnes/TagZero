@@ -18,6 +18,49 @@ class BackupException implements Exception {
 
 enum BackupApplyMode { merge, replace }
 
+Map<PromoCategory, FilterState> _normalizeFilters(
+  Map<PromoCategory, FilterState>? source,
+) => <PromoCategory, FilterState>{
+  for (final category in PromoCategory.values)
+    category: source?[category] ?? FilterState.empty(),
+};
+
+Map<PromoCategory, SortOption> _normalizeSorts(
+  Map<PromoCategory, SortOption>? source,
+) => <PromoCategory, SortOption>{
+  for (final category in PromoCategory.values)
+    category: source?[category] ?? SortOption.defaultFor(category),
+};
+
+FilterState _migrateLegacyFilter(Map<PromoCategory, FilterState> filters) {
+  final free = filters[PromoCategory.free]!;
+  if (free.isActive) {
+    return free.copyWith(
+      selectedTypes: const <PromoCategory>{PromoCategory.free},
+    );
+  }
+  final sale = filters[PromoCategory.sale]!;
+  if (sale.isActive) {
+    return sale.copyWith(
+      selectedTypes: const <PromoCategory>{PromoCategory.sale},
+    );
+  }
+  return FilterState.empty();
+}
+
+SortOption _migrateLegacySort(
+  Map<PromoCategory, FilterState> filters,
+  Map<PromoCategory, SortOption> sorts,
+) {
+  if (filters[PromoCategory.free]!.isActive) {
+    return sorts[PromoCategory.free]!;
+  }
+  if (filters[PromoCategory.sale]!.isActive) {
+    return sorts[PromoCategory.sale]!;
+  }
+  return SortOption.unifiedDefault;
+}
+
 /// Isi backup JSON schema v1.
 ///
 /// Tidak ada field rahasia (API key, token, password) di model ini.
@@ -30,8 +73,10 @@ class BackupData {
     required List<UserGameEntry> owned,
     List<BookmarkEntry> bookmarks = const <BookmarkEntry>[],
     required List<LinkedAccount> linkedAccounts,
-    required Map<PromoCategory, FilterState> filters,
-    required Map<PromoCategory, SortOption> sorts,
+    Map<PromoCategory, FilterState>? filters,
+    Map<PromoCategory, SortOption>? sorts,
+    FilterState? catalogFilter,
+    SortOption? catalogSort,
     required List<FilterPreset> presets,
   }) : wishlist = List<UserGameEntry>.unmodifiable(wishlist),
        cart = List<UserGameEntry>.unmodifiable(cart),
@@ -39,17 +84,20 @@ class BackupData {
        bookmarks = List<BookmarkEntry>.unmodifiable(bookmarks),
        linkedAccounts = List<LinkedAccount>.unmodifiable(linkedAccounts),
        filters = Map<PromoCategory, FilterState>.unmodifiable(
-         <PromoCategory, FilterState>{
-           for (final category in PromoCategory.values)
-             category: filters[category] ?? FilterState.empty(),
-         },
+         _normalizeFilters(filters),
        ),
        sorts = Map<PromoCategory, SortOption>.unmodifiable(
-         <PromoCategory, SortOption>{
-           for (final category in PromoCategory.values)
-             category: sorts[category] ?? SortOption.defaultFor(category),
-         },
+         _normalizeSorts(sorts),
        ),
+       catalogFilter =
+           catalogFilter ??
+           _migrateLegacyFilter(_normalizeFilters(filters)),
+       catalogSort =
+           catalogSort ??
+           _migrateLegacySort(
+             _normalizeFilters(filters),
+             _normalizeSorts(sorts),
+           ),
        presets = List<FilterPreset>.unmodifiable(presets);
 
   final DateTime exportedAtUtc;
@@ -61,6 +109,11 @@ class BackupData {
   final List<LinkedAccount> linkedAccounts;
   final Map<PromoCategory, FilterState> filters;
   final Map<PromoCategory, SortOption> sorts;
+
+  /// Filter terpadu tab Promo. Format v1 lama yang hanya memiliki `free` dan
+  /// `sale` dimigrasikan otomatis saat dibaca.
+  final FilterState catalogFilter;
+  final SortOption catalogSort;
   final List<FilterPreset> presets;
 
   int get totalEntries => wishlist.length + cart.length + owned.length;
@@ -118,6 +171,10 @@ abstract final class BackupCodec {
             ...data.filters[category]!.toJson(),
             'sortOption': data.sorts[category]!.id,
           },
+        'promo': <String, dynamic>{
+          ...data.catalogFilter.toJson(),
+          'sortOption': data.catalogSort.id,
+        },
       },
       'savedPresets': data.presets.map((preset) => preset.toJson()).toList(),
     };
@@ -209,9 +266,20 @@ abstract final class BackupCodec {
       return result;
     }
 
+    bool hasAllowedStore(Map<String, dynamic> map) {
+      final raw = map['store'];
+      return raw is String && FilterOptions.allStores.contains(raw.trim());
+    }
+
+    bool hasAllowedProvider(Map<String, dynamic> map) {
+      final raw = map['provider'];
+      return raw is String && LinkedAccount.providers.contains(raw.trim());
+    }
+
     List<UserGameEntry> readEntries(String key) {
       final result = <UserGameEntry>[];
       for (final map in readObjectList(key)) {
+        if (!hasAllowedStore(map)) continue;
         try {
           result.add(UserGameEntry.fromJson(map));
         } on FormatException catch (error) {
@@ -227,6 +295,7 @@ abstract final class BackupCodec {
       }
       final result = <BookmarkEntry>[];
       for (final map in readObjectList('bookmarks')) {
+        if (!hasAllowedStore(map)) continue;
         try {
           result.add(BookmarkEntry.fromJson(map));
         } on FormatException catch (error) {
@@ -241,6 +310,7 @@ abstract final class BackupCodec {
     List<LinkedAccount> readAccounts() {
       final result = <LinkedAccount>[];
       for (final map in readObjectList('linkedAccounts')) {
+        if (!hasAllowedProvider(map)) continue;
         try {
           result.add(LinkedAccount.fromJson(map));
         } on FormatException catch (error) {
@@ -292,6 +362,22 @@ abstract final class BackupCodec {
       filters[category] = FilterState.fromJson(categoryMap);
     }
 
+    FilterState? catalogFilter;
+    SortOption? catalogSort;
+    final rawPromo = filterMap['promo'];
+    if (rawPromo is Map) {
+      final promoMap = Map<String, dynamic>.from(rawPromo);
+      final rawSort = promoMap.remove('sortOption');
+      if (rawSort != null) {
+        final parsedSort = SortOption.tryParse(rawSort);
+        if (parsedSort == null) {
+          throw BackupException('Urutan filter tidak dikenal: $rawSort');
+        }
+        catalogSort = parsedSort;
+      }
+      catalogFilter = FilterState.fromJson(promoMap);
+    }
+
     return BackupData(
       exportedAtUtc: exportedAt.toUtc(),
       appVersion: appVersion.trim(),
@@ -302,6 +388,8 @@ abstract final class BackupCodec {
       linkedAccounts: readAccounts(),
       filters: filters,
       sorts: sorts,
+      catalogFilter: catalogFilter,
+      catalogSort: catalogSort,
       presets: readPresets(),
     );
   }
@@ -342,6 +430,8 @@ abstract final class BackupCodec {
       ),
       filters: local.filters,
       sorts: local.sorts,
+      catalogFilter: local.catalogFilter,
+      catalogSort: local.catalogSort,
       presets: _mergePresets(local.presets, incoming.presets),
     );
   }

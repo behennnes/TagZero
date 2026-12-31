@@ -13,9 +13,11 @@ import '../models/bookmark.dart';
 import '../models/catalog_item.dart';
 import '../models/filter_preset.dart';
 import '../models/filter_state.dart';
+import '../models/owned_game.dart';
 import '../models/promo_source.dart';
 import '../models/user_models.dart';
 import '../services/account_sync_service.dart';
+import '../services/api/api_support.dart';
 import '../services/api/itch_client.dart';
 import '../services/api/steam_client.dart';
 import '../services/backup_codec.dart';
@@ -24,6 +26,7 @@ import '../services/catalog_cache.dart';
 import '../services/catalog_repository.dart';
 import '../services/link_launcher.dart';
 import '../services/native_bridge.dart';
+import '../services/owned_library.dart';
 import '../services/ownership_matcher.dart';
 import '../services/parsers.dart';
 import '../services/security/credential_store.dart';
@@ -194,13 +197,23 @@ class AppController extends ChangeNotifier {
   bool _usingSeedSale = false;
   Map<PromoSource, SourceSyncStatus> _sourceStatuses =
       const <PromoSource, SourceSyncStatus>{};
-  final Map<PromoCategory, FilterState> _filters =
-      <PromoCategory, FilterState>{};
-  final Map<PromoCategory, SortOption> _sorts = <PromoCategory, SortOption>{};
-  final Map<PromoCategory, int> _pages = <PromoCategory, int>{
-    PromoCategory.free: 0,
-    PromoCategory.sale: 0,
-  };
+  FilterState _filter = FilterState.empty();
+  SortOption _sort = SortOption.unifiedDefault;
+  int _page = 0;
+  final Map<String, _NormalSearchCacheEntry> _normalSearchCache =
+      <String, _NormalSearchCacheEntry>{};
+  final Map<String, Future<List<CatalogItem>>> _normalSearchInFlight =
+      <String, Future<List<CatalogItem>>>{};
+  List<CatalogItem> _normalPriceItems = const <CatalogItem>[];
+  bool _isSearchingNormal = false;
+  String? _normalSearchError;
+  DateTime? _normalSearchCooldownUntil;
+  Timer? _searchDebounce;
+  _CatalogSearchMode? _searchMode;
+  int _searchGeneration = 0;
+  static const Duration _searchDebounceDelay = Duration(milliseconds: 300);
+  static const Duration _normalSearchCacheTtl = Duration(minutes: 5);
+  static const Duration _normalSearchDefaultCooldown = Duration(seconds: 60);
   final Map<String, UserGameEntry> _wishlist = <String, UserGameEntry>{};
   final Map<String, UserGameEntry> _cart = <String, UserGameEntry>{};
   final Map<String, UserGameEntry> _owned = <String, UserGameEntry>{};
@@ -215,7 +228,6 @@ class AppController extends ChangeNotifier {
   final Set<String> _syncingAccounts = <String>{};
   bool _darkMode = true;
   AppTab _tab = AppTab.promo;
-  PromoCategory _category = PromoCategory.free;
   CatalogFailure? _failure;
 
   DateTime _now() => _clock().toUtc();
@@ -226,9 +238,7 @@ class AppController extends ChangeNotifier {
 
   void _load() {
     _darkMode = prefs.getString(StorageKeys.themeMode) != 'light';
-    for (final category in PromoCategory.values) {
-      _filters[category] = _readFilter(category);
-    }
+    _loadUnifiedFilter();
     _presets = _readPresets();
     _accounts = _readAccounts();
     _readSyncRecords();
@@ -238,28 +248,74 @@ class AppController extends ChangeNotifier {
     _readBookmarks();
   }
 
-  FilterState _readFilter(PromoCategory category) {
+  ({FilterState? filter, SortOption? sort}) _parseLegacyFilter(
+    PromoCategory category,
+  ) {
     final key = category == PromoCategory.free
         ? StorageKeys.filterFree
         : StorageKeys.filterSale;
     final raw = prefs.getString(key);
-    if (raw == null || raw.isEmpty) {
-      _sorts[category] = SortOption.defaultFor(category);
-      return FilterState.empty();
-    }
+    if (raw == null || raw.isEmpty) return (filter: null, sort: null);
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map) {
         final map = Map<String, dynamic>.from(decoded);
         final sort = SortOption.tryParse(map.remove('sortOption'));
-        _sorts[category] = sort ?? SortOption.defaultFor(category);
-        return FilterState.fromJson(map);
+        return (
+          filter: FilterState.fromJson(map),
+          sort: sort ?? SortOption.defaultFor(category),
+        );
       }
     } on Object {
       // Data lokal rusak: kembali ke default tanpa crash.
     }
-    _sorts[category] = SortOption.defaultFor(category);
-    return FilterState.empty();
+    return (filter: null, sort: null);
+  }
+
+  void _loadUnifiedFilter() {
+    final raw = prefs.getString(StorageKeys.filterPromo);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final map = Map<String, dynamic>.from(decoded);
+          final sort = SortOption.tryParse(map.remove('sortOption'));
+          _filter = FilterState.fromJson(map);
+          _sort = sort ?? SortOption.unifiedDefault;
+          return;
+        }
+      } on Object {
+        // Data terpadu rusak: lanjut mencoba migrasi format lama.
+      }
+    }
+
+    final freeKey = prefs.getString(StorageKeys.filterFree);
+    final saleKey = prefs.getString(StorageKeys.filterSale);
+    final free = _parseLegacyFilter(PromoCategory.free);
+    final sale = _parseLegacyFilter(PromoCategory.sale);
+    final legacyFree = free.filter;
+    final legacySale = sale.filter;
+    if (legacyFree != null && legacyFree.isActive) {
+      _filter = legacyFree.copyWith(
+        selectedTypes: legacyFree.selectedTypes.isEmpty
+            ? const <PromoCategory>{PromoCategory.free}
+            : legacyFree.selectedTypes,
+      );
+      _sort = free.sort ?? SortOption.newest;
+    } else if (legacySale != null && legacySale.isActive) {
+      _filter = legacySale.copyWith(
+        selectedTypes: legacySale.selectedTypes.isEmpty
+            ? const <PromoCategory>{PromoCategory.sale}
+            : legacySale.selectedTypes,
+      );
+      _sort = sale.sort ?? SortOption.discountDesc;
+    } else {
+      _filter = FilterState.empty();
+      _sort = SortOption.unifiedDefault;
+    }
+    if (freeKey != null || saleKey != null) {
+      _persistFilters();
+    }
   }
 
   List<FilterPreset> _readPresets() {
@@ -277,13 +333,23 @@ class AppController extends ChangeNotifier {
       final decoded = jsonDecode(raw);
       if (decoded is! List) return <FilterPreset>[];
       final result = <FilterPreset>[];
+      var migrated = false;
       for (final item in decoded) {
         if (item is! Map) continue;
         try {
-          result.add(FilterPreset.fromJson(Map<String, dynamic>.from(item)));
+          final map = Map<String, dynamic>.from(item);
+          final rawFilter = map['filterState'];
+          final missingTypes =
+              rawFilter is Map && !rawFilter.containsKey('selectedTypes');
+          result.add(FilterPreset.fromJson(map));
+          if (missingTypes) migrated = true;
         } on FormatException {
           // Lewati preset yang rusak; preset lain tetap dimuat.
         }
+      }
+      if (migrated) {
+        _presets = result;
+        _persistPresets();
       }
       return result;
     } on Object {
@@ -358,16 +424,11 @@ class AppController extends ChangeNotifier {
   }
 
   void _persistFilters() {
-    for (final category in PromoCategory.values) {
-      final key = category == PromoCategory.free
-          ? StorageKeys.filterFree
-          : StorageKeys.filterSale;
-      final payload = <String, dynamic>{
-        ..._filters[category]!.toJson(),
-        'sortOption': _sorts[category]!.id,
-      };
-      prefs.setString(key, jsonEncode(payload));
-    }
+    final payload = <String, dynamic>{
+      ..._filter.toJson(),
+      'sortOption': _sort.id,
+    };
+    prefs.setString(StorageKeys.filterPromo, jsonEncode(payload));
   }
 
   void _persistPresets() {
@@ -441,7 +502,6 @@ class AppController extends ChangeNotifier {
 
   AppTab get currentTab => _tab;
   int get tabIndex => _tab.index;
-  PromoCategory get category => _category;
   bool get isDarkMode => _darkMode;
   ThemeMode get themeMode => _darkMode ? ThemeMode.dark : ThemeMode.light;
   CatalogFailure? get failure => _failure;
@@ -463,19 +523,6 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setCategory(PromoCategory category) {
-    if (_category == category) {
-      if (_tab != AppTab.promo) {
-        _tab = AppTab.promo;
-        notifyListeners();
-      }
-      return;
-    }
-    _category = category;
-    _tab = AppTab.promo;
-    notifyListeners();
-  }
-
   void setDarkMode(bool value) {
     if (_darkMode == value) return;
     _darkMode = value;
@@ -487,24 +534,52 @@ class AppController extends ChangeNotifier {
   // Filter, sort, halaman
   // ---------------------------------------------------------------------------
 
-  FilterState filterFor(PromoCategory category) => _filters[category]!;
-  SortOption sortFor(PromoCategory category) => _sorts[category]!;
-  FilterState get currentFilter => _filters[_category]!;
-  SortOption get currentSort => _sorts[_category]!;
-  SortOption get defaultSort => SortOption.defaultFor(_category);
+  FilterState get currentFilter => _filter;
+  SortOption get currentSort => _sort;
+  SortOption get defaultSort => SortOption.unifiedDefault;
 
-  int get currentPage => _pages[_category] ?? 0;
-
-  bool get hasActiveFilter => currentFilter.isActive;
+  int get currentPage => _page;
+  bool get hasActiveFilter => _filter.isActive;
 
   /// `Reset Semua` relevan saat filter aktif atau urutan bukan default.
   bool get hasAnyCatalogAdjustment =>
-      currentFilter.isActive || currentSort != defaultSort;
+      _filter.isActive || _sort != defaultSort;
 
-  int get sheetFilterCount => currentFilter.sheetActiveCount(_category);
+  int get sheetFilterCount => _filter.sheetActiveCount();
+
+  bool get isSearchingNormalPrices =>
+      _isSearchingNormal && _searchMode == _CatalogSearchMode.normal;
+  bool get isSearchingSalePrices =>
+      _isSearchingNormal && _searchMode == _CatalogSearchMode.sale;
+  String? get normalPriceSearchError => _normalSearchError;
+
+  List<CatalogItem> get _visibleCatalog {
+    if (_normalPriceItems.isEmpty) return _catalog;
+    final knownIds = _catalog.map((item) => item.id).toSet();
+    final knownTitles = _catalog
+        .map(
+          (item) =>
+              '${item.store.trim().toLowerCase()}|'
+              '${normalizeGameTitle(item.title)}',
+        )
+        .toSet();
+    final extra = <CatalogItem>[];
+    for (final item in _normalPriceItems) {
+      if (knownIds.contains(item.id)) continue;
+      final titleKey =
+          '${item.store.trim().toLowerCase()}|'
+          '${normalizeGameTitle(item.title)}';
+      if (knownTitles.contains(titleKey)) continue;
+      knownIds.add(item.id);
+      knownTitles.add(titleKey);
+      extra.add(item);
+    }
+    if (extra.isEmpty) return _catalog;
+    return <CatalogItem>[..._catalog, ...extra];
+  }
 
   List<CatalogItem> get filteredItems =>
-      currentFilter.apply(_catalog, _category, currentSort);
+      _filter.applyUnified(_visibleCatalog, _sort);
 
   int get totalFiltered => filteredItems.length;
 
@@ -516,9 +591,9 @@ class AppController extends ChangeNotifier {
 
   int get safePage {
     final pages = totalPages;
-    if (currentPage >= pages) return pages - 1;
-    if (currentPage < 0) return 0;
-    return currentPage;
+    if (_page >= pages) return pages - 1;
+    if (_page < 0) return 0;
+    return _page;
   }
 
   List<CatalogItem> get pagedItems {
@@ -534,30 +609,48 @@ class AppController extends ChangeNotifier {
   List<CatalogItem> get currentTabItems => pagedItems;
 
   void _setFilter(FilterState next, {bool resetPage = true}) {
-    _filters[_category] = next;
-    if (resetPage) _pages[_category] = 0;
+    final previous = _filter;
+    _filter = next;
+    if (resetPage) _page = 0;
     _persistFilters();
+    _handleSearchStateChange(previous, next);
     notifyListeners();
   }
 
-  void setQuery(String query) =>
-      _setFilter(currentFilter.copyWith(query: query));
+  void setQuery(String query) => _setFilter(_filter.copyWith(query: query));
 
-  void setExact(bool exact) => _setFilter(currentFilter.copyWith(exact: exact));
+  void setExact(bool exact) => _setFilter(_filter.copyWith(exact: exact));
+
+  /// Chip tipe promo: Semua (pilihan kosong), Gratis, Diskon, atau keduanya.
+  void clearPromoTypes() {
+    if (_filter.selectedTypes.isEmpty) return;
+    _setFilter(_filter.copyWith(selectedTypes: const <PromoCategory>{}));
+  }
+
+  void togglePromoType(PromoCategory type) {
+    final next = Set<PromoCategory>.of(_filter.selectedTypes);
+    if (!next.remove(type)) next.add(type);
+    _setFilter(_filter.copyWith(selectedTypes: next));
+  }
+
+  void setStorePlatform(BookmarkPlatform? platform) {
+    if (_filter.storePlatform == platform) return;
+    _setFilter(_filter.copyWith(storePlatform: platform));
+  }
 
   void togglePlatform(String platform) {
-    final next = Set<String>.of(currentFilter.platforms);
+    final next = Set<String>.of(_filter.platforms);
     if (!next.remove(platform)) next.add(platform);
-    _setFilter(currentFilter.copyWith(platforms: next));
+    _setFilter(_filter.copyWith(platforms: next));
   }
 
   /// Terapkan hasil bottom sheet filter untuk tab aktif.
   void applyFilterState(FilterState filter) => _setFilter(filter);
 
   void setSort(SortOption sort) {
-    if (_sorts[_category] == sort) return;
-    _sorts[_category] = sort;
-    _pages[_category] = 0;
+    if (_sort == sort) return;
+    _sort = sort;
+    _page = 0;
     _persistFilters();
     notifyListeners();
   }
@@ -565,12 +658,12 @@ class AppController extends ChangeNotifier {
   /// Reset filter (termasuk pencarian & platform) dan kembalikan urutan default.
   void resetAll() {
     final changed =
-        currentFilter.isActive ||
-        currentSort != defaultSort ||
-        currentPage != 0;
-    _filters[_category] = FilterState.empty();
-    _sorts[_category] = defaultSort;
-    _pages[_category] = 0;
+        _filter.isActive || _sort != defaultSort || _page != 0;
+    final previous = _filter;
+    _filter = FilterState.empty();
+    _sort = defaultSort;
+    _page = 0;
+    _handleSearchStateChange(previous, _filter);
     if (changed) {
       _persistFilters();
       notifyListeners();
@@ -579,13 +672,186 @@ class AppController extends ChangeNotifier {
 
   void setPage(int page) {
     final next = page.clamp(0, totalPages - 1);
-    if ((_pages[_category] ?? 0) == next) return;
-    _pages[_category] = next;
+    if (_page == next) return;
+    _page = next;
     notifyListeners();
   }
 
   void nextPage() => setPage(safePage + 1);
   void previousPage() => setPage(safePage - 1);
+
+  // ---------------------------------------------------------------------------
+  // Pencarian harga normal CheapShark
+  // ---------------------------------------------------------------------------
+
+  _CatalogSearchMode? _searchModeFor(FilterState filter) {
+    if (filter.query.trim().isEmpty) return null;
+    if (filter.selectedTypes.isEmpty) return _CatalogSearchMode.normal;
+    if (filter.selectedTypes.contains(PromoCategory.sale)) {
+      return _CatalogSearchMode.sale;
+    }
+    return null;
+  }
+
+  String _searchCacheKey(_CatalogSearchMode mode, String query) =>
+      '${mode.name}:${query.toLowerCase()}';
+
+  bool _matchesActiveSearch(_CatalogSearchMode mode, String query) {
+    return _searchModeFor(_filter) == mode && _filter.query.trim() == query;
+  }
+
+  void _clearSearchState() {
+    _searchDebounce?.cancel();
+    _searchGeneration++;
+    _normalPriceItems = const <CatalogItem>[];
+    _isSearchingNormal = false;
+    _normalSearchError = null;
+    _searchMode = null;
+  }
+
+  void _handleSearchStateChange(FilterState previous, FilterState next) {
+    final previousQuery = previous.query.trim();
+    final nextQuery = next.query.trim();
+    final nextMode = _searchModeFor(next);
+    if (nextMode == null) {
+      _clearSearchState();
+      return;
+    }
+    final previousMode = _searchModeFor(previous);
+    final queryChanged = previousQuery != nextQuery;
+    final modeChanged = previousMode != nextMode;
+    if (!queryChanged && !modeChanged) return;
+
+    _searchDebounce?.cancel();
+    _normalPriceItems = const <CatalogItem>[];
+    _normalSearchError = null;
+    _isSearchingNormal = false;
+    _searchMode = nextMode;
+    final generation = ++_searchGeneration;
+    final key = _searchCacheKey(nextMode, nextQuery);
+    final cached = _normalSearchCache[key];
+    if (cached != null && !cached.isExpired(_now())) {
+      _normalPriceItems = cached.items;
+      _isSearchingNormal = false;
+      return;
+    }
+    _isSearchingNormal = true;
+    _searchDebounce = Timer(_searchDebounceDelay, () {
+      unawaited(_loadCatalogSearch(nextMode, nextQuery, generation));
+    });
+  }
+
+  void _restartNormalSearch() {
+    _searchGeneration++;
+    _searchDebounce?.cancel();
+    _normalPriceItems = const <CatalogItem>[];
+    _normalSearchError = null;
+    _isSearchingNormal = false;
+    final query = _filter.query.trim();
+    final mode = _searchModeFor(_filter);
+    if (mode == null) {
+      _searchMode = null;
+      return;
+    }
+    final key = _searchCacheKey(mode, query);
+    _normalSearchCache.remove(key);
+    final generation = _searchGeneration;
+    _searchMode = mode;
+    _isSearchingNormal = true;
+    _searchDebounce = Timer(_searchDebounceDelay, () {
+      unawaited(_loadCatalogSearch(mode, query, generation));
+    });
+  }
+
+  Future<List<CatalogItem>> _fetchCatalogSearch(
+    _CatalogSearchMode mode,
+    String key,
+    String query,
+  ) {
+    final existing = _normalSearchInFlight[key];
+    if (existing != null) return existing;
+    late Future<List<CatalogItem>> future;
+    final request = mode == _CatalogSearchMode.normal
+        ? _repository.searchNormalPriceCatalog(query, usdToIdr: _rate.rate)
+        : _repository.searchSaleCatalog(query, usdToIdr: _rate.rate);
+    future = request.whenComplete(() {
+      if (identical(_normalSearchInFlight[key], future)) {
+        _normalSearchInFlight.remove(key);
+      }
+    });
+    _normalSearchInFlight[key] = future;
+    return future;
+  }
+
+  Future<void> _loadCatalogSearch(
+    _CatalogSearchMode mode,
+    String query,
+    int generation,
+  ) async {
+    if (generation != _searchGeneration) return;
+    if (!_matchesActiveSearch(mode, query)) return;
+    final key = _searchCacheKey(mode, query);
+    final now = _now();
+    final cached = _normalSearchCache[key];
+    if (cached != null && !cached.isExpired(now)) {
+      _normalPriceItems = cached.items;
+      _isSearchingNormal = false;
+      _normalSearchError = null;
+      notifyListeners();
+      return;
+    }
+    final cooldownUntil = _normalSearchCooldownUntil;
+    if (cooldownUntil != null && now.isBefore(cooldownUntil)) {
+      _normalPriceItems = const <CatalogItem>[];
+      _isSearchingNormal = false;
+      _normalSearchError = mode == _CatalogSearchMode.normal
+          ? 'Pencarian harga normal sedang dibatasi. Coba lagi nanti.'
+          : 'Pencarian promo diskon sedang dibatasi. Coba lagi nanti.';
+      notifyListeners();
+      return;
+    }
+    _isSearchingNormal = true;
+    _normalSearchError = null;
+    notifyListeners();
+    try {
+      final items = await _fetchCatalogSearch(mode, key, query);
+      final fetchedAt = _now();
+      _normalSearchCache[key] = _NormalSearchCacheEntry(
+        items: items,
+        fetchedAtUtc: fetchedAt,
+      );
+      if (generation != _searchGeneration) return;
+      if (!_matchesActiveSearch(mode, query)) return;
+      _normalPriceItems = items;
+      _isSearchingNormal = false;
+      _normalSearchError = null;
+    } on ApiException catch (error) {
+      if (error.kind == ApiFailureKind.rateLimited) {
+        _normalSearchCooldownUntil = _now().add(
+          error.retryAfter ?? _normalSearchDefaultCooldown,
+        );
+      }
+      if (generation != _searchGeneration) return;
+      _normalPriceItems = const <CatalogItem>[];
+      _isSearchingNormal = false;
+      _normalSearchError = error.kind == ApiFailureKind.rateLimited
+          ? (mode == _CatalogSearchMode.normal
+                ? 'Pencarian harga normal sedang dibatasi. Coba lagi nanti.'
+                : 'Pencarian promo diskon sedang dibatasi. Coba lagi nanti.')
+          : (mode == _CatalogSearchMode.normal
+                ? 'Harga normal tidak dapat dimuat saat ini.'
+                : 'Promo diskon tidak dapat dimuat saat ini.');
+    } on Object {
+      if (generation != _searchGeneration) return;
+      _normalPriceItems = const <CatalogItem>[];
+      _isSearchingNormal = false;
+      _normalSearchError = mode == _CatalogSearchMode.normal
+          ? 'Harga normal tidak dapat dimuat saat ini.'
+          : 'Promo diskon tidak dapat dimuat saat ini.';
+    } finally {
+      if (generation == _searchGeneration) notifyListeners();
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Preset
@@ -614,9 +880,9 @@ class AppController extends ChangeNotifier {
     final preset = FilterPreset(
       id: id,
       name: name,
-      filterState: currentFilter,
-      category: _category,
-      sortOption: currentSort,
+      filterState: _filter,
+      category: _legacyCategoryFor(_filter),
+      sortOption: _sort,
     );
     _presets = <FilterPreset>[..._presets, preset];
     _persistPresets();
@@ -624,17 +890,26 @@ class AppController extends ChangeNotifier {
     return preset;
   }
 
-  /// Terapkan preset: pindah ke tab Katalog, set segmen kategori, filter,
-  /// urutan, dan halaman 0.
+  PromoCategory _legacyCategoryFor(FilterState filter) {
+    if (filter.selectedTypes.length == 1 &&
+        filter.selectedTypes.contains(PromoCategory.sale)) {
+      return PromoCategory.sale;
+    }
+    return PromoCategory.free;
+  }
+
+  /// Terapkan preset: pindah ke tab Promo, set filter terpadu, urutan, dan
+  /// halaman 0.
   void applyPreset(String id) {
     final preset = presetById(id);
     if (preset == null) return;
+    final previous = _filter;
     _tab = AppTab.promo;
-    _category = preset.category;
-    _filters[preset.category] = preset.filterState;
-    _sorts[preset.category] = preset.sortOption;
-    _pages[preset.category] = 0;
+    _filter = preset.filterState;
+    _sort = preset.sortOption;
+    _page = 0;
     _persistFilters();
+    _handleSearchStateChange(previous, _filter);
     notifyListeners();
   }
 
@@ -684,6 +959,21 @@ class AppController extends ChangeNotifier {
   }
 
   int get bookmarkCount => _bookmarks.length;
+
+  /// Gabungan library hasil sinkronisasi resmi dan koleksi manual.
+  List<OwnedGame> get ownedLibrary => buildOwnedGameLibrary(
+    libraryRecords: _syncRecords.values,
+    manualEntries: _sortedEntries(_owned),
+  );
+
+  List<OwnedGame> get filteredOwnedLibrary {
+    final filter = _bookmarkFilter;
+    final all = ownedLibrary;
+    if (filter == null) return all;
+    return all
+        .where((game) => game.platform == filter)
+        .toList(growable: false);
+  }
 
   bool isBookmarked(String itemId) => _bookmarks.containsKey(itemId);
 
@@ -758,8 +1048,24 @@ class AppController extends ChangeNotifier {
   bool removeCartItem(String itemId) =>
       _removeEntry(_cart, itemId, StorageKeys.cart);
 
-  bool removeOwnedItem(String itemId) =>
-      _removeEntry(_owned, itemId, StorageKeys.owned);
+  /// Menghapus entri koleksi manual dan mengembalikan snapshot untuk Urungkan.
+  UserGameEntry? removeOwnedEntry(String itemId) {
+    final removed = _owned.remove(itemId);
+    if (removed == null) return null;
+    _persistEntries(StorageKeys.owned, _owned);
+    notifyListeners();
+    return removed;
+  }
+
+  bool removeOwnedItem(String itemId) => removeOwnedEntry(itemId) != null;
+
+  /// Memulihkan entri koleksi manual yang baru dihapus.
+  void restoreOwned(UserGameEntry entry) {
+    if (_owned.containsKey(entry.itemId)) return;
+    _owned[entry.itemId] = entry;
+    _persistEntries(StorageKeys.owned, _owned);
+    notifyListeners();
+  }
 
   bool _removeEntry(
     Map<String, UserGameEntry> target,
@@ -961,14 +1267,28 @@ class AppController extends ChangeNotifier {
     libraryRecords: _syncRecords.values,
   );
 
-  Future<List<InstalledGame>> scanInstalledGames() =>
-      _nativeBridge.scanInstalledGames();
-
   // ---------------------------------------------------------------------------
   // Backup & restore
   // ---------------------------------------------------------------------------
 
   BackupData buildBackupData() {
+    final legacyBase = _filter.copyWith(
+      selectedTypes: const <PromoCategory>{},
+    );
+    final includeFree =
+        _filter.selectedTypes.isEmpty ||
+        _filter.selectedTypes.contains(PromoCategory.free);
+    final includeSale =
+        _filter.selectedTypes.isEmpty ||
+        _filter.selectedTypes.contains(PromoCategory.sale);
+    final legacySorts = <PromoCategory, SortOption>{
+      PromoCategory.free: includeFree
+          ? _sort
+          : SortOption.defaultFor(PromoCategory.free),
+      PromoCategory.sale: includeSale
+          ? _sort
+          : SortOption.defaultFor(PromoCategory.sale),
+    };
     return BackupData(
       exportedAtUtc: _now(),
       appVersion: AppInfo.version,
@@ -977,8 +1297,17 @@ class AppController extends ChangeNotifier {
       owned: owned,
       bookmarks: bookmarks,
       linkedAccounts: linkedAccounts,
-      filters: Map<PromoCategory, FilterState>.of(_filters),
-      sorts: Map<PromoCategory, SortOption>.of(_sorts),
+      filters: <PromoCategory, FilterState>{
+        PromoCategory.free: includeFree
+            ? legacyBase
+            : FilterState.empty(),
+        PromoCategory.sale: includeSale
+            ? legacyBase
+            : FilterState.empty(),
+      },
+      sorts: legacySorts,
+      catalogFilter: _filter,
+      catalogSort: _sort,
       presets: List<FilterPreset>.of(_presets),
     );
   }
@@ -1040,12 +1369,11 @@ class AppController extends ChangeNotifier {
       ..addEntries(result.bookmarks.map((e) => MapEntry(e.item.id, e)));
     _accounts = List<LinkedAccount>.of(result.linkedAccounts);
     _presets = List<FilterPreset>.of(result.presets);
+    final previousFilter = _filter;
     if (mode == BackupApplyMode.replace) {
-      for (final category in PromoCategory.values) {
-        _filters[category] = result.filters[category]!;
-        _sorts[category] = result.sorts[category]!;
-        _pages[category] = 0;
-      }
+      _filter = result.catalogFilter;
+      _sort = result.catalogSort;
+      _page = 0;
       for (final id in previousAccountIds) {
         await _purgeAccountSecrets(id);
       }
@@ -1060,7 +1388,12 @@ class AppController extends ChangeNotifier {
     _persistAccounts();
     _persistPresets();
     await _persistSyncRecords();
-    if (mode == BackupApplyMode.replace) _persistFilters();
+    if (mode == BackupApplyMode.replace) {
+      _persistFilters();
+      _restartNormalSearch();
+    } else {
+      _handleSearchStateChange(previousFilter, _filter);
+    }
     notifyListeners();
 
     return BackupApplyOutcome(
@@ -1142,9 +1475,8 @@ class AppController extends ChangeNotifier {
       _sourceStatuses = result.statuses;
       _isOffline = !result.anyPrimarySuccess;
       _failure = null;
-      for (final category in PromoCategory.values) {
-        _pages[category] = 0;
-      }
+      _page = 0;
+      _restartNormalSearch();
     } on Object {
       _isOffline = true;
     } finally {
@@ -1164,5 +1496,28 @@ class AppController extends ChangeNotifier {
     if (_failure == null) return;
     _failure = null;
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    super.dispose();
+  }
+}
+
+enum _CatalogSearchMode { normal, sale }
+
+class _NormalSearchCacheEntry {
+  const _NormalSearchCacheEntry({
+    required this.items,
+    required this.fetchedAtUtc,
+  });
+
+  final List<CatalogItem> items;
+  final DateTime fetchedAtUtc;
+
+  bool isExpired(DateTime nowUtc) {
+    final age = nowUtc.difference(fetchedAtUtc);
+    return age.isNegative || age >= AppController._normalSearchCacheTtl;
   }
 }

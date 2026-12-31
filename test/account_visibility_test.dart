@@ -22,7 +22,7 @@ Future<AppController> _controller() async {
     prefs: prefs,
     catalog: buildSeedCatalog(nowUtc: fixedNow),
     clock: () => fixedNow,
-    nativeBridge: FakeScanNativeBridge(),
+    nativeBridge: FakeNativeBridge(),
     linkLauncher: _NoopLinkLauncher(),
     credentialStore: FakeCredentialStore(),
   );
@@ -49,6 +49,10 @@ void main() {
       controller.addLinkedAccount(provider: 'Epic Games', label: 'Epic lama');
       controller.addLinkedAccount(provider: 'GOG', label: 'GOG lama');
       controller.addLinkedAccount(provider: 'Google Play', label: 'Play lama');
+      controller.addLinkedAccount(
+        provider: 'Unknown Provider',
+        label: 'Provider lama',
+      );
       controller.addLinkedAccount(provider: 'Manual', label: 'Manual lama');
       await _pump(tester, controller);
 
@@ -58,6 +62,7 @@ void main() {
       expect(find.text('Epic lama'), findsNothing);
       expect(find.text('GOG lama'), findsNothing);
       expect(find.text('Play lama'), findsNothing);
+      expect(find.text('Provider lama'), findsNothing);
       expect(find.text('Manual lama'), findsNothing);
       expect(find.textContaining('Lokal · Manual'), findsNothing);
       expect(
@@ -82,6 +87,7 @@ void main() {
         findsNothing,
       );
       expect(find.text('Epic lama'), findsNothing);
+      expect(find.text('Play lama'), findsNothing);
       expect(find.text('Steam resmi'), findsOneWidget);
       expect(find.text('itch resmi'), findsOneWidget);
       expect(tester.takeException(), isNull);

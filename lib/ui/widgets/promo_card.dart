@@ -52,7 +52,10 @@ class PromoThumbnail extends StatelessWidget {
     final imageUrl = item.imageUrl;
     final canLoadImage = imageUrl != null && imageUrl.startsWith('https://');
     final urgent = Formatters.isUrgent(item.endsAtUtc, DateTime.now().toUtc());
-    final badgeText = item.isGiveaway
+    final regular = item.isRegularPrice;
+    final badgeText = regular
+        ? 'HARGA NORMAL'
+        : item.isGiveaway
         ? 'GRATIS'
         : Formatters.discount(item.discountPercent);
     // Backdrop badge selalu gelap, jadi warna teks memakai tone terang di tema
@@ -60,6 +63,7 @@ class PromoThumbnail extends StatelessWidget {
     final badgeGreen = palette.brightness == Brightness.dark
         ? palette.accentFree
         : const Color(0xFF34D399);
+    final badgeColor = regular ? _backdropForeground : badgeGreen;
     final badgeUrgent = palette.brightness == Brightness.dark
         ? palette.accentUrgent
         : const Color(0xFFFBBF24);
@@ -96,13 +100,15 @@ class PromoThumbnail extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   _ThumbnailBadge(
-                    borderColor: badgeGreen.withValues(alpha: 0.55),
+                    borderColor: regular
+                        ? const Color(0x66E6E9EF)
+                        : badgeGreen.withValues(alpha: 0.55),
                     child: MonoText(
                       badgeText,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
-                        color: badgeGreen,
+                        color: badgeColor,
                         height: 1.1,
                       ),
                     ),
@@ -177,6 +183,7 @@ class PromoCard extends StatelessWidget {
     required this.item,
     this.showPlatformBadge = false,
     this.onRemoveBookmark,
+    this.showOwnedAction = false,
   });
 
   final CatalogItem item;
@@ -187,6 +194,9 @@ class PromoCard extends StatelessWidget {
   /// Bila diisi, kartu menampilkan aksi hapus cepat satu tap (tab Bookmark).
   final VoidCallback? onRemoveBookmark;
 
+  /// Menampilkan aksi Tandai/Batalkan Dimiliki di kartu mode Bookmark.
+  final bool showOwnedAction;
+
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
@@ -196,6 +206,8 @@ class PromoCard extends StatelessWidget {
     final bookmarked = controller.isBookmarked(item.id);
     final inCart = controller.isInCart(item.id);
     final ownership = controller.ownershipFor(item);
+    final syncedOwned =
+        ownership != null && ownership.basis != OwnershipMatchBasis.manual;
     final endsAt = item.endsAtUtc;
     final urgent = Formatters.isUrgent(endsAt, DateTime.now().toUtc());
     final platformLabel =
@@ -319,11 +331,14 @@ class PromoCard extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
-                            color: palette.accentFree,
+                            color: item.isRegularPrice
+                                ? palette.textPrimary
+                                : palette.accentFree,
                             height: 1.1,
                           ),
                         ),
-                        if (item.normalPriceIdr > item.effectivePriceIdr) ...[
+                        if (!item.isRegularPrice &&
+                            item.normalPriceIdr > item.effectivePriceIdr) ...[
                           const SizedBox(width: 8),
                           Flexible(
                             child: MonoText(
@@ -410,7 +425,7 @@ class PromoCard extends StatelessWidget {
                       children: <Widget>[
                         AppButton(
                           key: Key('card-claim-${item.id}'),
-                          label: 'Klaim',
+                          label: item.isRegularPrice ? 'Lihat' : 'Klaim',
                           icon: Icons.open_in_new_rounded,
                           variant: AppButtonVariant.primary,
                           compact: true,
@@ -502,6 +517,27 @@ class PromoCard extends StatelessWidget {
                           );
                         },
                       ),
+                    if (showOwnedAction) ...[
+                      const SizedBox(height: 8),
+                      AppButton(
+                        key: Key('card-owned-${item.id}'),
+                        label: syncedOwned
+                            ? 'Sudah Dimiliki'
+                            : ownership != null
+                            ? 'Batalkan Tandai'
+                            : 'Tandai Dimiliki',
+                        icon: ownership != null
+                            ? Icons.check_circle_rounded
+                            : Icons.check_circle_outline_rounded,
+                        variant: ownership != null
+                            ? AppButtonVariant.primary
+                            : AppButtonVariant.secondary,
+                        expand: true,
+                        onPressed: syncedOwned
+                            ? null
+                            : () => toggleOwnedWithUndo(context, item),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -578,6 +614,8 @@ class PromoDetailSheet extends StatelessWidget {
     final bookmarked = controller.isBookmarked(item.id);
     final inCart = controller.isInCart(item.id);
     final ownership = controller.ownershipFor(item);
+    final syncedOwned =
+        ownership != null && ownership.basis != OwnershipMatchBasis.manual;
     final endsAt = item.endsAtUtc;
     final now = DateTime.now().toUtc();
     final urgent = Formatters.isUrgent(endsAt, now);
@@ -630,10 +668,13 @@ class PromoDetailSheet extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
-                          color: palette.accentFree,
+                          color: item.isRegularPrice
+                              ? palette.textPrimary
+                              : palette.accentFree,
                         ),
                       ),
-                      if (item.normalPriceIdr > item.effectivePriceIdr) ...[
+                      if (!item.isRegularPrice &&
+                          item.normalPriceIdr > item.effectivePriceIdr) ...[
                         const SizedBox(width: 10),
                         MonoText(
                           Formatters.rupiah(item.normalPriceIdr),
@@ -647,7 +688,7 @@ class PromoDetailSheet extends StatelessWidget {
                         ),
                       ],
                       const Spacer(),
-                      if (item.discountPercent > 0)
+                      if (!item.isRegularPrice && item.discountPercent > 0)
                         MonoText(
                           item.isGiveaway
                               ? 'GRATIS'
@@ -698,7 +739,9 @@ class PromoDetailSheet extends StatelessWidget {
                   const SizedBox(height: 16),
                   AppButton(
                     key: const Key('detail-claim'),
-                    label: 'Klaim di ${item.store}',
+                    label: item.isRegularPrice
+                        ? 'Lihat di ${item.store}'
+                        : 'Klaim di ${item.store}',
                     icon: Icons.open_in_new_rounded,
                     variant: AppButtonVariant.primary,
                     expand: true,
@@ -721,6 +764,27 @@ class PromoDetailSheet extends StatelessWidget {
                             : 'Dihapus dari Bookmark.',
                       );
                     },
+                  ),
+                  const SizedBox(height: 8),
+                  AppButton(
+                    key: const Key('detail-owned'),
+                    label: syncedOwned
+                        ? 'Sudah Dimiliki'
+                        : ownership != null
+                        ? 'Batalkan Tandai'
+                        : 'Tandai Dimiliki',
+                    icon: ownership != null
+                        ? Icons.check_circle_rounded
+                        : Icons.check_circle_outline_rounded,
+                    variant: syncedOwned
+                        ? AppButtonVariant.secondary
+                        : ownership != null
+                        ? AppButtonVariant.primary
+                        : AppButtonVariant.secondary,
+                    expand: true,
+                    onPressed: syncedOwned
+                        ? null
+                        : () => toggleOwnedWithUndo(context, item),
                   ),
                   const SizedBox(height: 8),
                   Row(

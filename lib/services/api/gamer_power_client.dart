@@ -58,9 +58,15 @@ class GamerPowerClient {
         map['platforms'],
         fallback: const <String>['PC'],
       );
-      final platformText = map['platforms'] is String
-          ? (map['platforms'] as String).toLowerCase()
-          : '';
+      final rawPlatforms = map['platforms'];
+      final platformText = switch (rawPlatforms) {
+        String value => value.toLowerCase(),
+        List value => value
+            .whereType<String>()
+            .join(',')
+            .toLowerCase(),
+        _ => '',
+      };
       final endAt = parseApiDate(map['end_date']);
       if (endAt != null && !endAt.isAfter(now)) continue;
       final startsAt = parseApiDate(map['published_date']) ?? now;

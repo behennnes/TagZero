@@ -1,4 +1,14 @@
 import 'catalog_item.dart';
+import 'filter_state.dart';
+
+int? _optionalPositiveInt(Object? raw) {
+  if (raw is int) return raw > 0 ? raw : null;
+  if (raw is num && raw.isFinite) {
+    final value = raw.round();
+    return value > 0 ? value : null;
+  }
+  return null;
+}
 
 /// Entri game milik pengguna: wishlist, keranjang, atau koleksi (owned).
 ///
@@ -16,6 +26,7 @@ class UserGameEntry {
     required this.salePriceIdr,
     required this.addedAtUtc,
     required this.updatedAtUtc,
+    this.steamAppId,
   });
 
   factory UserGameEntry.fromCatalogItem(
@@ -35,6 +46,7 @@ class UserGameEntry {
       salePriceIdr: item.salePriceIdr,
       addedAtUtc: addedAtUtc ?? nowUtc,
       updatedAtUtc: nowUtc,
+      steamAppId: item.steamAppId,
     );
   }
 
@@ -49,6 +61,7 @@ class UserGameEntry {
   final int salePriceIdr;
   final DateTime addedAtUtc;
   final DateTime updatedAtUtc;
+  final int? steamAppId;
 
   int get effectivePriceIdr => salePriceIdr < 0 ? 0 : salePriceIdr;
 
@@ -73,6 +86,7 @@ class UserGameEntry {
     salePriceIdr: salePriceIdr,
     addedAtUtc: addedAtUtc,
     updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
+    steamAppId: steamAppId,
   );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -87,6 +101,7 @@ class UserGameEntry {
     'salePriceIdr': salePriceIdr,
     'addedAtUtc': addedAtUtc.toUtc().toIso8601String(),
     'updatedAtUtc': updatedAtUtc.toUtc().toIso8601String(),
+    if (steamAppId != null) 'steamAppId': steamAppId,
   };
 
   factory UserGameEntry.fromJson(Map<String, dynamic> json) {
@@ -126,10 +141,14 @@ class UserGameEntry {
     if (!targetUrl.startsWith('https://') && !targetUrl.startsWith('http://')) {
       throw const FormatException('Entri game: targetUrl harus http(s).');
     }
+    final store = requireString('store');
+    if (!FilterOptions.allStores.contains(store)) {
+      throw const FormatException('Entri game: store tidak dikenal.');
+    }
     return UserGameEntry(
       itemId: requireString('itemId'),
       title: requireString('title'),
-      store: requireString('store'),
+      store: store,
       platforms: List<String>.unmodifiable(platforms),
       promoType:
           (json['promoType'] is String &&
@@ -142,6 +161,7 @@ class UserGameEntry {
       salePriceIdr: requireInt('salePriceIdr'),
       addedAtUtc: requireDate('addedAtUtc'),
       updatedAtUtc: requireDate('updatedAtUtc'),
+      steamAppId: _optionalPositiveInt(json['steamAppId']),
     );
   }
 }
@@ -248,9 +268,13 @@ class LinkedAccount {
       return trimmed.isEmpty ? null : trimmed;
     }
 
+    final provider = requireString('provider');
+    if (!LinkedAccount.providers.contains(provider)) {
+      throw const FormatException('Akun tertaut: provider tidak dikenal.');
+    }
     return LinkedAccount(
       id: requireString('id'),
-      provider: requireString('provider'),
+      provider: provider,
       label: requireString('label'),
       identifier: includeLocalFields ? optionalString('identifier') : null,
       note: includeLocalFields ? optionalString('note') : null,

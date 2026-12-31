@@ -33,6 +33,7 @@ class FilterPreset {
       filterState: FilterState(
         platforms: const <String>{'PC'},
         promoTypes: const <String>{'Full Game'},
+        selectedTypes: const <PromoCategory>{PromoCategory.free},
       ),
       category: PromoCategory.free,
       sortOption: SortOption.newest,
@@ -42,6 +43,7 @@ class FilterPreset {
       name: builtinSaleRatingName,
       filterState: FilterState(
         platforms: const <String>{'PC'},
+        selectedTypes: const <PromoCategory>{PromoCategory.sale},
         minDiscountPercent: 75,
         minRatingPercent: 80,
         minReviews: 50,
@@ -97,12 +99,19 @@ class FilterPreset {
     if (filterJson is! Map) {
       throw const FormatException('filterState preset harus berupa objek.');
     }
+    final filterMap = Map<String, dynamic>.from(filterJson);
+    var filterState = FilterState.fromJson(filterMap);
+    // Preset v1 lama tidak memiliki selectedTypes; tipe chip diambil dari
+    // kategori preset agar hasilnya tetap sesuai saat diterapkan.
+    if (!filterMap.containsKey('selectedTypes')) {
+      filterState = filterState.copyWith(
+        selectedTypes: <PromoCategory>{category},
+      );
+    }
     return FilterPreset(
       id: id,
       name: name.trim(),
-      filterState: FilterState.fromJson(
-        Map<String, dynamic>.from(filterJson),
-      ),
+      filterState: filterState,
       category: category,
       sortOption: sort,
     );

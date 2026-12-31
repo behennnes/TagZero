@@ -1,4 +1,6 @@
-/// Kategori katalog yang juga menjadi segmented switch `Gratis | Diskon`.
+import 'store_platform.dart';
+
+/// Taksonomi data promo: item gratis atau item dari jalur harga/diskon.
 enum PromoCategory {
   free('free', 'Gratis'),
   sale('sale', 'Diskon');
@@ -82,6 +84,18 @@ class CatalogItem {
   bool get isGiveaway => effectivePriceIdr <= 0;
   bool get hasRating => ratingPercent != null;
   bool get isFreeCategory => category == PromoCategory.free;
+
+  /// Item dari CheapShark `onSale=0`: harga jual sama dengan harga normal.
+  bool get isRegularPrice =>
+      category == PromoCategory.sale &&
+      normalPriceIdr > 0 &&
+      salePriceIdr >= normalPriceIdr;
+
+  /// Promo diskon aktif (bukan harga normal).
+  bool get isDiscountPromo =>
+      category == PromoCategory.sale && !isRegularPrice;
+
+  BookmarkPlatform? get storePlatform => BookmarkPlatform.fromStore(store);
 
   /// Skor nilai sederhana untuk sort `nilaiTerbaik`: diskon × rating.
   int get valueScore {

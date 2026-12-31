@@ -52,7 +52,7 @@ Future<AppController> _controller({
     prefs: prefs,
     catalog: buildSeedCatalog(nowUtc: fixedNow),
     clock: () => fixedNow,
-    nativeBridge: nativeBridge ?? FakeScanNativeBridge(),
+    nativeBridge: nativeBridge ?? FakeNativeBridge(),
     linkLauncher: _NoopLinkLauncher(),
     filePicker: picker ?? const BackupFilePicker(),
     credentialStore: store,
@@ -226,22 +226,11 @@ void main() {
   );
 
   testWidgets(
-    'pemindaian game opt-in ada di Pengaturan dan berjalan saat ditekan',
+    'pemindaian game sudah dihapus dari Pengaturan dan tab Akun',
     (tester) async {
-      final store = FakeCredentialStore();
-      final native = FakeScanNativeBridge(
-        games: const <InstalledGame>[
-          InstalledGame(
-            appName: 'Game Android',
-            packageName: 'com.contoh.game',
-            versionName: '1.2.3',
-          ),
-        ],
-      );
-      final controller = await _controller(store: store, nativeBridge: native);
+      final controller = await _controller(store: FakeCredentialStore());
       await _pump(tester, controller);
 
-      // Tab Akun sudah tidak memuat kontrol scan.
       expect(
         find.byKey(const Key('scan-installed-games-button')),
         findsNothing,
@@ -252,20 +241,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('scan-installed-games-button')),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(native.scanCalls, 0);
-
-      await _tapVisible(
-        tester,
-        find.byKey(const Key('scan-installed-games-button')),
-      );
-      expect(native.scanCalls, 1);
-      expect(find.text('Game di perangkat'), findsOneWidget);
-      expect(find.text('Game Android'), findsOneWidget);
-      expect(find.text('com.contoh.game · 1.2.3'), findsOneWidget);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString(StorageKeys.accountSyncCache), isNull);
+      expect(find.text('Game di perangkat'), findsNothing);
+      expect(find.textContaining('pemindaian'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 

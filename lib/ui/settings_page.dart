@@ -8,7 +8,6 @@ import '../services/native_bridge.dart';
 import '../state/app_controller.dart';
 import '../state/app_scope.dart';
 import 'widgets/common.dart';
-import 'widgets/installed_games_section.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
@@ -167,10 +166,6 @@ class SettingsPage extends StatelessWidget {
         ),
         const SizedBox(height: 22),
 
-        // Scan game Android.
-        const InstalledGamesSection(),
-        const SizedBox(height: 22),
-
         // Tampilan.
         const SectionLabel('Tampilan'),
         const SizedBox(height: 10),
@@ -244,7 +239,7 @@ class SettingsPage extends StatelessWidget {
               _AttributionTile(
                 key: const Key('link-cheapshark'),
                 title: 'CheapShark',
-                description: 'Sumber harga diskon & perbandingan toko PC.',
+                description: 'Sumber harga diskon, harga normal, dan toko PC.',
                 url: Endpoints.cheapSharkAttributionUrl,
                 onTap: () =>
                     _openLink(context, Endpoints.cheapSharkAttributionUrl),

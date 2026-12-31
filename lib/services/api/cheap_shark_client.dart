@@ -182,6 +182,7 @@ List<SourcePromo> parseCheapSharkDeals(
         ? null
         : steamAppRaw;
 
+    final regularPrice = normal > 0 && sale >= normal;
     final promo = SourcePromo(
       id: id,
       title: title,
@@ -189,8 +190,10 @@ List<SourcePromo> parseCheapSharkDeals(
       platforms: const <String>['PC'],
       promoType: 'Full Game',
       category: PromoCategory.sale,
-      description:
-          'Diskon $title di $storeName. Harga Rupiah mengikuti kurs aktif.',
+      description: regularPrice
+          ? 'Harga normal $title di $storeName. '
+                'Harga Rupiah mengikuti kurs aktif.'
+          : 'Diskon $title di $storeName. Harga Rupiah mengikuti kurs aktif.',
       targetUrl: Endpoints.cheapSharkRedirectUrl(dealId),
       normalPriceUsd: normal,
       salePriceUsd: sale,

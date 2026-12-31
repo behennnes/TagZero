@@ -21,7 +21,7 @@ Future<AppController> _newController() async {
     catalog: buildSeedCatalog(nowUtc: fixedNow),
     clock: () => fixedNow,
     credentialStore: FakeCredentialStore(),
-    nativeBridge: FakeScanNativeBridge(),
+    nativeBridge: FakeNativeBridge(),
   );
 }
 

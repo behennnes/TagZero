@@ -6,25 +6,23 @@ import '../../models/catalog_item.dart';
 import '../../models/filter_state.dart';
 import 'common.dart';
 
-/// Buka bottom sheet filter lokal untuk [category].
+/// Buka bottom sheet filter lokal untuk katalog terpadu.
 ///
 /// Mengembalikan [FilterState] baru bila `Terapkan` ditekan, atau `null` bila
 /// ditutup tanpa menerapkan.
 Future<FilterState?> showFilterSheet(
   BuildContext context, {
-  required PromoCategory category,
   required FilterState initial,
 }) {
   return showAppBottomSheet<FilterState>(
     context: context,
-    builder: (_) => _FilterSheetBody(category: category, initial: initial),
+    builder: (_) => _FilterSheetBody(initial: initial),
   );
 }
 
 class _FilterSheetBody extends StatefulWidget {
-  const _FilterSheetBody({required this.category, required this.initial});
+  const _FilterSheetBody({required this.initial});
 
-  final PromoCategory category;
   final FilterState initial;
 
   @override
@@ -58,9 +56,10 @@ class _FilterSheetBodyState extends State<_FilterSheetBody> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final category = widget.category;
-    final isSale = category == PromoCategory.sale;
-    final count = _draft.sheetActiveCount(category);
+    final isSale =
+        _draft.selectedTypes.isEmpty ||
+        _draft.selectedTypes.contains(PromoCategory.sale);
+    final count = _draft.sheetActiveCount();
 
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -70,9 +69,9 @@ class _FilterSheetBodyState extends State<_FilterSheetBody> {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           SheetHeader(
-            title: 'Filter ${category.label}',
+            title: 'Filter Promo',
             subtitle:
-                'Filter lokal untuk tab ${category.label}. Tekan Terapkan untuk menyimpan perubahan.',
+                'Filter lokal untuk katalog promo. Tekan Terapkan untuk menyimpan perubahan.',
           ),
           Flexible(
             fit: FlexFit.loose,
@@ -180,11 +179,9 @@ class _FilterSheetBodyState extends State<_FilterSheetBody> {
                     ],
                   ),
                   _FilterSection(
-                    title: category == PromoCategory.free
-                        ? 'Toko sumber'
-                        : 'Toko',
+                    title: 'Toko',
                     children: <Widget>[
-                      for (final store in FilterOptions.storesFor(category))
+                      for (final store in FilterOptions.allStores)
                         AppChip(
                           key: Key('sheet-store-$store'),
                           label: store,
@@ -196,7 +193,7 @@ class _FilterSheetBodyState extends State<_FilterSheetBody> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Filter platform, pencarian, dan Persis diatur dari baris atas katalog.',
+                    'Filter platform toko, pencarian, dan Persis diatur dari baris atas katalog.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
